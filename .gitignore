@@ -1,0 +1,41 @@
+# Android / Java build artifacts & signing secrets
+app/build/
+app/dist/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+*.jks
+*.keystore
+*.pk8
+*.pem
+*.p12
+local.properties
+.gradle/
+.idea/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+*.egg-info/
+
+# LaTeX build artifacts
+*.aux
+*.log
+*.out
+*.toc
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+*.bbl
+*.blg
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+*.swp

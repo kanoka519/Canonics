@@ -1,0 +1,791 @@
+package com.eqassistant.app;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.ServiceInfo;
+import android.content.IntentFilter;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
+import android.media.AudioManager;
+import android.media.MediaMetadata;
+import android.media.MediaMetadataRetriever;
+import android.media.MediaPlayer;
+import android.media.audiofx.DynamicsProcessing;
+import android.media.session.MediaSession;
+import android.media.session.PlaybackState;
+import android.net.Uri;
+import android.os.Build;
+import android.os.IBinder;
+import android.os.PowerManager;
+import android.util.Base64;
+
+import java.io.ByteArrayOutputStream;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Random;
+
+public class MusicPlayerService extends Service {
+    public static final String ACTION_PLAY_INDEX = "com.eqassistant.app.PLAYER_PLAY_INDEX";
+    public static final String ACTION_PLAY_QUEUE = "com.eqassistant.app.PLAYER_PLAY_QUEUE";
+    public static final String ACTION_TOGGLE_PLAY = "com.eqassistant.app.PLAYER_TOGGLE_PLAY";
+    public static final String ACTION_PAUSE = "com.eqassistant.app.PLAYER_PAUSE";
+    public static final String ACTION_NEXT = "com.eqassistant.app.PLAYER_NEXT";
+    public static final String ACTION_PREV = "com.eqassistant.app.PLAYER_PREV";
+    public static final String ACTION_SEEK = "com.eqassistant.app.PLAYER_SEEK";
+    public static final String ACTION_SET_MODE = "com.eqassistant.app.PLAYER_SET_MODE";
+    public static final String ACTION_UPDATE_EQ = "com.eqassistant.app.PLAYER_UPDATE_EQ";
+    public static final String ACTION_STOP = "com.eqassistant.app.PLAYER_STOP";
+
+    public static final String EXTRA_INDEX = "index";
+    public static final String EXTRA_QUEUE = "queue";
+    public static final String EXTRA_QUEUE_POS = "queue_pos";
+    public static final String EXTRA_SEEK_MS = "seek_ms";
+    public static final String EXTRA_PLAY_MODE = "play_mode"; // "order" | "one" | "shuffle"
+    public static final String EXTRA_GAINS = "gains";
+    public static final String EXTRA_PREAMP = "preamp";
+    public static final String EXTRA_EQ_ENABLED = "eq_enabled";
+
+    private static final String CHANNEL_ID = "eq_local_player_channel";
+    private static final int NOTIF_ID = 4002;
+
+    // Exact geometric-mean upper cutoffs matching ISO 10-band frequencies
+    private static final float[] BAND_UPPER_CUTOFFS = new float[] {
+        44.2f, 88.4f, 176.8f, 353.6f, 707.1f,
+        1414.2f, 2828.4f, 5656.9f, 11313.7f, 20000.0f
+    };
+
+    public static class TrackItem {
+        public final String uriString;
+        public final String name;
+        public final String ext;
+        public final String folder;
+        public final long size;
+        public final long lastModified;
+
+        public TrackItem(String uriString, String name, String ext, String folder, long size, long lastModified) {
+            this.uriString = uriString;
+            this.name = name;
+            this.ext = ext;
+            this.folder = (folder != null && !folder.isEmpty()) ? folder : "根目錄";
+            this.size = Math.max(0L, size);
+            this.lastModified = Math.max(0L, lastModified);
+        }
+    }
+
+    // Master scanned library & active playback queue
+    public static final List<TrackItem> playlist = new ArrayList<TrackItem>();
+    public static final List<Integer> activeQueue = new ArrayList<Integer>();
+    public static volatile int queuePosition = -1;
+    public static volatile int currentIndex = -1;
+    public static volatile String currentUri = "";
+    public static volatile boolean isPlaying = false;
+    public static volatile boolean isPrepared = false;
+    public static volatile int durationMs = 0;
+    public static volatile int positionMs = 0;
+    public static volatile String currentTitle = "";
+    public static volatile String currentArtist = "";
+    public static volatile String currentAlbum = "";
+    public static volatile String currentFormat = "";
+    public static volatile String currentArtDataUri = "";
+    public static volatile String playMode = "order"; // "order" | "one" | "shuffle"
+    public static volatile boolean eqEnabled = true;
+    public static volatile String lastError = "";
+    public static volatile float[] sharedGains = new float[10];
+    public static volatile float sharedPreamp = -0.5f;
+
+    private static MusicPlayerService activeService = null;
+
+    private MediaPlayer mediaPlayer = null;
+    private DynamicsProcessing playerEq = null;
+    private MediaSession mediaSession = null;
+    private AudioManager audioManager = null;
+    private AudioFocusRequest focusRequest = null;
+    private boolean noisyReceiverRegistered = false;
+    private final Random rng = new Random();
+    private volatile long playToken = 0L;
+
+    private final BroadcastReceiver noisyReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(intent.getAction())) {
+                pausePlayback();
+            }
+        }
+    };
+
+    private final AudioManager.OnAudioFocusChangeListener focusListener =
+        new AudioManager.OnAudioFocusChangeListener() {
+            @Override
+            public void onAudioFocusChange(int focusChange) {
+                if (focusChange == AudioManager.AUDIOFOCUS_LOSS
+                    || focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
+                    pausePlayback();
+                } else if (focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
+                    if (mediaPlayer != null && isPrepared) {
+                        try { mediaPlayer.setVolume(0.25f, 0.25f); } catch (Exception ignored) {}
+                    }
+                } else if (focusChange == AudioManager.AUDIOFOCUS_GAIN) {
+                    if (mediaPlayer != null && isPrepared) {
+                        try { mediaPlayer.setVolume(1.0f, 1.0f); } catch (Exception ignored) {}
+                    }
+                }
+            }
+        };
+
+    public static int getLivePositionMs() {
+        MusicPlayerService svc = activeService;
+        if (svc != null && svc.mediaPlayer != null && isPrepared) {
+            try {
+                positionMs = svc.mediaPlayer.getCurrentPosition();
+            } catch (Exception ignored) {}
+        }
+        return positionMs;
+    }
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        activeService = this;
+        audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        createNotificationChannel();
+        initMediaSession();
+        registerNoisyReceiver();
+    }
+
+    private void createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            NotificationChannel ch = new NotificationChannel(
+                CHANNEL_ID,
+                "本機音樂播放器（含 10 段 EQ）",
+                NotificationManager.IMPORTANCE_LOW
+            );
+            ch.setDescription("提供本機無損與一般音檔播放、鎖屏控制與專屬 10 段 EQ");
+            ch.setShowBadge(false);
+            NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) nm.createNotificationChannel(ch);
+        }
+    }
+
+    private void initMediaSession() {
+        mediaSession = new MediaSession(this, "EqAssistantLocalPlayer");
+        mediaSession.setFlags(
+            MediaSession.FLAG_HANDLES_MEDIA_BUTTONS | MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS
+        );
+        mediaSession.setCallback(new MediaSession.Callback() {
+            @Override
+            public void onPlay() { resumeOrStartPlayback(); }
+            @Override
+            public void onPause() { pausePlayback(); }
+            @Override
+            public void onSkipToNext() { playNext(true); }
+            @Override
+            public void onSkipToPrevious() { playPrev(); }
+            @Override
+            public void onSeekTo(long pos) { seekToMs((int) pos); }
+            @Override
+            public void onStop() { stopPlayerCompletely(); }
+        });
+        mediaSession.setActive(true);
+    }
+
+    private void registerNoisyReceiver() {
+        if (noisyReceiverRegistered) return;
+        try {
+            IntentFilter filter = new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(noisyReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+            } else {
+                registerReceiver(noisyReceiver, filter);
+            }
+            noisyReceiverRegistered = true;
+        } catch (Exception ignored) {}
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent == null) {
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        String action = intent.getAction();
+
+        if (ACTION_STOP.equals(action)) {
+            stopPlayerCompletely();
+            return START_NOT_STICKY;
+        }
+
+        if (ACTION_UPDATE_EQ.equals(action)) {
+            float[] g = intent.getFloatArrayExtra(EXTRA_GAINS);
+            if (g != null && g.length == 10) {
+                for (int i = 0; i < 10; i++) {
+                    float v = g[i];
+                    sharedGains[i] = (Float.isNaN(v) || Float.isInfinite(v)) ? 0.0f : Math.max(-12.0f, Math.min(12.0f, v));
+                }
+            }
+            float rawPre = intent.getFloatExtra(EXTRA_PREAMP, sharedPreamp);
+            sharedPreamp = (Float.isNaN(rawPre) || Float.isInfinite(rawPre)) ? 0.0f : Math.max(-18.0f, Math.min(0.0f, rawPre));
+            if (intent.hasExtra(EXTRA_EQ_ENABLED)) {
+                eqEnabled = intent.getBooleanExtra(EXTRA_EQ_ENABLED, true);
+            }
+            applyEqToPlayer();
+            if (isPrepared) updateNotification();
+            MainActivity.notifyPlayerStateChanged();
+            return START_NOT_STICKY;
+        }
+
+        if (ACTION_SET_MODE.equals(action)) {
+            String m = intent.getStringExtra(EXTRA_PLAY_MODE);
+            if ("order".equals(m) || "one".equals(m) || "shuffle".equals(m)) {
+                playMode = m;
+            }
+            MainActivity.notifyPlayerStateChanged();
+            return START_NOT_STICKY;
+        }
+
+        if (ACTION_SEEK.equals(action)) {
+            seekToMs(intent.getIntExtra(EXTRA_SEEK_MS, 0));
+            return START_NOT_STICKY;
+        }
+
+        if (ACTION_PAUSE.equals(action)) {
+            pausePlayback();
+            return START_NOT_STICKY;
+        }
+
+        // Foreground playback actions
+        startMediaForeground();
+
+        if (ACTION_PLAY_QUEUE.equals(action)) {
+            int[] q = intent.getIntArrayExtra(EXTRA_QUEUE);
+            int qPos = intent.getIntExtra(EXTRA_QUEUE_POS, 0);
+            if (q != null && q.length > 0) {
+                synchronized (activeQueue) {
+                    activeQueue.clear();
+                    for (int idx : q) activeQueue.add(idx);
+                }
+                if (qPos < 0 || qPos >= q.length) qPos = 0;
+                queuePosition = qPos;
+                playTrackAtIndex(q[qPos]);
+            }
+        } else if (ACTION_PLAY_INDEX.equals(action)) {
+            int idx = intent.getIntExtra(EXTRA_INDEX, 0);
+            ensureQueueContains(idx);
+            playTrackAtIndex(idx);
+        } else if (ACTION_TOGGLE_PLAY.equals(action)) {
+            if (isPlaying) {
+                pausePlayback();
+            } else {
+                resumeOrStartPlayback();
+            }
+        } else if (ACTION_NEXT.equals(action)) {
+            playNext(true);
+        } else if (ACTION_PREV.equals(action)) {
+            playPrev();
+        }
+        return START_NOT_STICKY;
+    }
+
+    private void ensureQueueContains(int trackIdx) {
+        synchronized (activeQueue) {
+            int found = activeQueue.indexOf(trackIdx);
+            if (found >= 0) {
+                queuePosition = found;
+                return;
+            }
+            activeQueue.clear();
+            int size;
+            synchronized (playlist) { size = playlist.size(); }
+            for (int i = 0; i < size; i++) activeQueue.add(i);
+            queuePosition = (trackIdx >= 0 && trackIdx < size) ? trackIdx : 0;
+        }
+    }
+
+    private boolean requestAudioFocus() {
+        if (audioManager == null) return true;
+        if (Build.VERSION.SDK_INT >= 26) {
+            AudioAttributes attrs = new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                .build();
+            focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                .setAudioAttributes(attrs)
+                .setOnAudioFocusChangeListener(focusListener)
+                .build();
+            return audioManager.requestAudioFocus(focusRequest) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
+        } else {
+            return audioManager.requestAudioFocus(
+                focusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN
+            ) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
+        }
+    }
+
+    private void abandonAudioFocus() {
+        if (audioManager == null) return;
+        try {
+            if (Build.VERSION.SDK_INT >= 26 && focusRequest != null) {
+                audioManager.abandonAudioFocusRequest(focusRequest);
+            } else {
+                audioManager.abandonAudioFocus(focusListener);
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private void syncGlobalEqPause(boolean shouldPauseGlobal) {
+        if (!GlobalEqService.isRunning) return;
+        Intent i = new Intent(this, GlobalEqService.class);
+        i.setAction(GlobalEqService.ACTION_SET_AUDITION_PAUSE);
+        i.putExtra(GlobalEqService.EXTRA_PAUSED, shouldPauseGlobal);
+        try { startService(i); } catch (Exception ignored) {}
+    }
+
+    private void playTrackAtIndex(int index) {
+        final TrackItem item;
+        synchronized (playlist) {
+            if (playlist.isEmpty()) {
+                lastError = "歌單為空，請先選擇音樂資料夾或音檔";
+                isPlaying = false;
+                stopForeground(true);
+                MainActivity.notifyPlayerStateChanged();
+                return;
+            }
+            if (index < 0) index = playlist.size() - 1;
+            if (index >= playlist.size()) index = 0;
+            currentIndex = index;
+            item = playlist.get(index);
+        }
+
+        final long token = ++playToken;
+        lastError = "";
+        releaseMediaPlayerAndEq();
+
+        currentUri = item.uriString;
+        currentTitle = stripExtension(item.name);
+        currentArtist = item.folder;
+        currentAlbum = item.folder;
+        currentFormat = item.ext.toUpperCase(Locale.US);
+        currentArtDataUri = "";
+
+        if (!requestAudioFocus()) {
+            lastError = "無法取得系統音訊焦點";
+            isPlaying = false;
+            MainActivity.notifyPlayerStateChanged();
+            return;
+        }
+
+        // Load ID3/FLAC metadata & embedded album art asynchronously (never blocks playback startup)
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                loadMetadataAndArtAsync(item.uriString, token);
+            }
+        }).start();
+
+        try {
+            MediaPlayer mp = new MediaPlayer();
+            mp.setWakeMode(getApplicationContext(), PowerManager.PARTIAL_WAKE_LOCK);
+            mp.setAudioAttributes(new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                .build());
+            mp.setDataSource(getApplicationContext(), Uri.parse(item.uriString));
+            mp.setOnPreparedListener(new MediaPlayer.OnPreparedListener() {
+                @Override
+                public void onPrepared(MediaPlayer player) {
+                    if (player != mediaPlayer) return;
+                    isPrepared = true;
+                    durationMs = Math.max(0, player.getDuration());
+                    positionMs = 0;
+                    attachEqToSession(player.getAudioSessionId());
+                    syncGlobalEqPause(true);
+                    player.start();
+                    isPlaying = true;
+                    updateMediaSessionState();
+                    updateNotification();
+                    MainActivity.notifyPlayerStateChanged();
+                }
+            });
+            mp.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
+                @Override
+                public void onCompletion(MediaPlayer player) {
+                    if (player != mediaPlayer) return;
+                    if ("one".equals(playMode)) {
+                        playTrackAtIndex(currentIndex);
+                    } else {
+                        playNext(false);
+                    }
+                }
+            });
+            mp.setOnErrorListener(new MediaPlayer.OnErrorListener() {
+                @Override
+                public boolean onError(MediaPlayer player, int what, int extra) {
+                    if (player != mediaPlayer) return true;
+                    lastError = "無法播放此音檔（" + item.name + "）";
+                    isPlaying = false;
+                    isPrepared = false;
+                    syncGlobalEqPause(false);
+                    updateMediaSessionState();
+                    updateNotification();
+                    MainActivity.notifyPlayerStateChanged();
+                    return true;
+                }
+            });
+            mediaPlayer = mp;
+            mp.prepareAsync();
+            updateMediaSessionMetadata();
+            updateNotification();
+            MainActivity.notifyPlayerStateChanged();
+        } catch (Exception e) {
+            lastError = "開啟音檔失敗：" + e.getMessage();
+            isPlaying = false;
+            isPrepared = false;
+            syncGlobalEqPause(false);
+            MainActivity.notifyPlayerStateChanged();
+        }
+    }
+
+    private void loadMetadataAndArtAsync(String uriStr, long token) {
+        MediaMetadataRetriever mmr = null;
+        try {
+            mmr = new MediaMetadataRetriever();
+            mmr.setDataSource(getApplicationContext(), Uri.parse(uriStr));
+            if (token != playToken) return;
+            String t = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE);
+            String a = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST);
+            String alb = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM);
+            if (t != null && !t.trim().isEmpty()) currentTitle = t.trim();
+            if (a != null && !a.trim().isEmpty()) currentArtist = a.trim();
+            if (alb != null && !alb.trim().isEmpty()) currentAlbum = alb.trim();
+
+            byte[] pic = mmr.getEmbeddedPicture();
+            if (pic != null && pic.length > 0 && token == playToken) {
+                BitmapFactory.Options opts = new BitmapFactory.Options();
+                opts.inJustDecodeBounds = true;
+                BitmapFactory.decodeByteArray(pic, 0, pic.length, opts);
+                int maxDim = Math.max(opts.outWidth, opts.outHeight);
+                int sample = 1;
+                while (maxDim / sample > 480) sample *= 2;
+                opts.inJustDecodeBounds = false;
+                opts.inSampleSize = sample;
+                Bitmap bmp = BitmapFactory.decodeByteArray(pic, 0, pic.length, opts);
+                if (bmp != null) {
+                    ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                    bmp.compress(Bitmap.CompressFormat.JPEG, 82, baos);
+                    bmp.recycle();
+                    String b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP);
+                    if (token == playToken) {
+                        currentArtDataUri = "data:image/jpeg;base64," + b64;
+                    }
+                }
+            }
+            if (token == playToken) {
+                updateMediaSessionMetadata();
+                updateNotification();
+                MainActivity.notifyPlayerStateChanged();
+            }
+        } catch (Exception ignored) {
+        } finally {
+            if (mmr != null) {
+                try { mmr.release(); } catch (Exception ignored) {}
+            }
+        }
+    }
+
+    private void attachEqToSession(int audioSessionId) {
+        releasePlayerEq();
+        if (Build.VERSION.SDK_INT < 28 || audioSessionId <= 0) return;
+        try {
+            DynamicsProcessing.Config.Builder cb = new DynamicsProcessing.Config.Builder(
+                DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION,
+                2, true, 10, false, 0, false, 0, true
+            );
+            playerEq = new DynamicsProcessing(0, audioSessionId, cb.build());
+            applyEqToPlayer();
+        } catch (Exception e) {
+            releasePlayerEq();
+            lastError = "專屬 EQ 掛載受限：" + e.getClass().getSimpleName();
+        }
+    }
+
+    private void applyEqToPlayer() {
+        if (playerEq == null || Build.VERSION.SDK_INT < 28) return;
+        try {
+            playerEq.setInputGainAllChannelsTo(sharedPreamp);
+            DynamicsProcessing.Eq eq = new DynamicsProcessing.Eq(true, true, 10);
+            for (int i = 0; i < 10; i++) {
+                float g = Math.max(-12.0f, Math.min(12.0f, sharedGains[i]));
+                eq.setBand(i, new DynamicsProcessing.EqBand(true, BAND_UPPER_CUTOFFS[i], g));
+            }
+            playerEq.setPreEqAllChannelsTo(eq);
+            DynamicsProcessing.Limiter lim = new DynamicsProcessing.Limiter(
+                true, true, 0, 2.0f, 60.0f, 10.0f, -1.0f, 0.0f
+            );
+            playerEq.setLimiterAllChannelsTo(lim);
+            playerEq.setEnabled(eqEnabled);
+        } catch (Exception ignored) {}
+    }
+
+    private void resumeOrStartPlayback() {
+        if (mediaPlayer != null && isPrepared) {
+            if (requestAudioFocus()) {
+                syncGlobalEqPause(true);
+                mediaPlayer.start();
+                isPlaying = true;
+                startMediaForeground();
+                updateMediaSessionState();
+                updateNotification();
+                MainActivity.notifyPlayerStateChanged();
+            }
+        } else {
+            int size;
+            synchronized (playlist) { size = playlist.size(); }
+            if (size > 0) {
+                int target = currentIndex >= 0 && currentIndex < size ? currentIndex : 0;
+                ensureQueueContains(target);
+                playTrackAtIndex(target);
+            }
+        }
+    }
+
+    private void pausePlayback() {
+        if (mediaPlayer != null && isPrepared && isPlaying) {
+            try {
+                positionMs = mediaPlayer.getCurrentPosition();
+                mediaPlayer.pause();
+            } catch (Exception ignored) {}
+        }
+        isPlaying = false;
+        syncGlobalEqPause(false);
+        updateMediaSessionState();
+        updateNotification();
+        MainActivity.notifyPlayerStateChanged();
+    }
+
+    private void playNext(boolean fromUser) {
+        int nextTrackIdx = -1;
+        synchronized (activeQueue) {
+            if (!activeQueue.isEmpty()) {
+                int qSize = activeQueue.size();
+                if ("shuffle".equals(playMode) && qSize > 1) {
+                    int nq = rng.nextInt(qSize);
+                    if (nq == queuePosition) nq = (nq + 1) % qSize;
+                    queuePosition = nq;
+                } else {
+                    queuePosition = (queuePosition + 1) % qSize;
+                }
+                nextTrackIdx = activeQueue.get(queuePosition);
+            }
+        }
+        if (nextTrackIdx >= 0) {
+            playTrackAtIndex(nextTrackIdx);
+            return;
+        }
+        int size;
+        synchronized (playlist) { size = playlist.size(); }
+        if (size == 0) return;
+        playTrackAtIndex((currentIndex + 1) % size);
+    }
+
+    private void playPrev() {
+        if (mediaPlayer != null && isPrepared) {
+            try {
+                if (mediaPlayer.getCurrentPosition() > 3500) {
+                    mediaPlayer.seekTo(0);
+                    positionMs = 0;
+                    updateMediaSessionState();
+                    MainActivity.notifyPlayerStateChanged();
+                    return;
+                }
+            } catch (Exception ignored) {}
+        }
+        int prevTrackIdx = -1;
+        synchronized (activeQueue) {
+            if (!activeQueue.isEmpty()) {
+                int qSize = activeQueue.size();
+                queuePosition = (queuePosition - 1 + qSize) % qSize;
+                prevTrackIdx = activeQueue.get(queuePosition);
+            }
+        }
+        if (prevTrackIdx >= 0) {
+            playTrackAtIndex(prevTrackIdx);
+            return;
+        }
+        int size;
+        synchronized (playlist) { size = playlist.size(); }
+        if (size == 0) return;
+        playTrackAtIndex((currentIndex - 1 + size) % size);
+    }
+
+    private void seekToMs(int ms) {
+        if (mediaPlayer != null && isPrepared) {
+            int clamped = Math.max(0, Math.min(durationMs, ms));
+            try {
+                mediaPlayer.seekTo(clamped);
+                positionMs = clamped;
+                updateMediaSessionState();
+                MainActivity.notifyPlayerStateChanged();
+            } catch (Exception ignored) {}
+        }
+    }
+
+    private void stopPlayerCompletely() {
+        playToken++;
+        releaseMediaPlayerAndEq();
+        abandonAudioFocus();
+        isPlaying = false;
+        isPrepared = false;
+        positionMs = 0;
+        syncGlobalEqPause(false);
+        updateMediaSessionState();
+        stopForeground(true);
+        stopSelf();
+        MainActivity.notifyPlayerStateChanged();
+    }
+
+    private void releasePlayerEq() {
+        if (playerEq != null) {
+            try { playerEq.setEnabled(false); playerEq.release(); } catch (Exception ignored) {}
+            playerEq = null;
+        }
+    }
+
+    private void releaseMediaPlayerAndEq() {
+        releasePlayerEq();
+        if (mediaPlayer != null) {
+            try {
+                if (mediaPlayer.isPlaying()) mediaPlayer.stop();
+                mediaPlayer.reset();
+                mediaPlayer.release();
+            } catch (Exception ignored) {}
+            mediaPlayer = null;
+        }
+        isPrepared = false;
+    }
+
+    private void updateMediaSessionMetadata() {
+        if (mediaSession == null) return;
+        MediaMetadata.Builder mb = new MediaMetadata.Builder()
+            .putString(MediaMetadata.METADATA_KEY_TITLE, currentTitle.isEmpty() ? "本機音樂" : currentTitle)
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, currentArtist.isEmpty() ? "Canonics" : currentArtist)
+            .putString(MediaMetadata.METADATA_KEY_ALBUM, currentAlbum)
+            .putLong(MediaMetadata.METADATA_KEY_DURATION, durationMs);
+        mediaSession.setMetadata(mb.build());
+    }
+
+    private void updateMediaSessionState() {
+        if (mediaSession == null) return;
+        int state = isPlaying ? PlaybackState.STATE_PLAYING : (isPrepared ? PlaybackState.STATE_PAUSED : PlaybackState.STATE_STOPPED);
+        long actions = PlaybackState.ACTION_PLAY
+            | PlaybackState.ACTION_PAUSE
+            | PlaybackState.ACTION_PLAY_PAUSE
+            | PlaybackState.ACTION_SKIP_TO_NEXT
+            | PlaybackState.ACTION_SKIP_TO_PREVIOUS
+            | PlaybackState.ACTION_SEEK_TO
+            | PlaybackState.ACTION_STOP;
+        PlaybackState ps = new PlaybackState.Builder()
+            .setActions(actions)
+            .setState(state, getLivePositionMs(), isPlaying ? 1.0f : 0.0f)
+            .build();
+        mediaSession.setPlaybackState(ps);
+        updateMediaSessionMetadata();
+    }
+
+    private PendingIntent makeServicePi(String action, int reqCode) {
+        Intent i = new Intent(this, MusicPlayerService.class);
+        i.setAction(action);
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= 23) flags |= PendingIntent.FLAG_IMMUTABLE;
+        return PendingIntent.getService(this, reqCode, i, flags);
+    }
+
+    private void startMediaForeground() {
+        Notification n = buildNotification();
+        if (Build.VERSION.SDK_INT >= 29) {
+            startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+        } else {
+            startForeground(NOTIF_ID, n);
+        }
+    }
+
+    private Notification buildNotification() {
+        Intent openIntent = new Intent(this, MainActivity.class);
+        openIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= 23) flags |= PendingIntent.FLAG_IMMUTABLE;
+        PendingIntent contentPi = PendingIntent.getActivity(this, 10, openIntent, flags);
+
+        String title = currentTitle.isEmpty() ? "耳機 EQ 本機播放器" : currentTitle;
+        String eqTag = eqEnabled ? String.format(Locale.US, "10段EQ生效 (%.1f dB)", sharedPreamp) : "原聲 Bypass";
+        String text = (currentArtist.isEmpty() ? "" : currentArtist + " · ") + eqTag;
+
+        Notification.Builder nb = (Build.VERSION.SDK_INT >= 26)
+            ? new Notification.Builder(this, CHANNEL_ID)
+            : new Notification.Builder(this);
+
+        nb.setContentTitle(title)
+          .setContentText(text)
+          .setSmallIcon(R.mipmap.ic_launcher)
+          .setOngoing(isPlaying)
+          .setContentIntent(contentPi)
+          .addAction(android.R.drawable.ic_media_previous, "上一首", makeServicePi(ACTION_PREV, 11))
+          .addAction(
+              isPlaying ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play,
+              isPlaying ? "暫停" : "播放",
+              makeServicePi(ACTION_TOGGLE_PLAY, 12)
+          )
+          .addAction(android.R.drawable.ic_media_next, "下一首", makeServicePi(ACTION_NEXT, 13))
+          .addAction(android.R.drawable.ic_menu_close_clear_cancel, "關閉", makeServicePi(ACTION_STOP, 14));
+
+        if (mediaSession != null) {
+            Notification.MediaStyle style = new Notification.MediaStyle()
+                .setMediaSession(mediaSession.getSessionToken())
+                .setShowActionsInCompactView(0, 1, 2);
+            nb.setStyle(style);
+        }
+        return nb.build();
+    }
+
+    private void updateNotification() {
+        NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm != null) {
+            nm.notify(NOTIF_ID, buildNotification());
+        }
+    }
+
+    private static String stripExtension(String filename) {
+        if (filename == null) return "";
+        int dot = filename.lastIndexOf('.');
+        return (dot > 0) ? filename.substring(0, dot) : filename;
+    }
+
+    @Override
+    public void onDestroy() {
+        playToken++;
+        releaseMediaPlayerAndEq();
+        abandonAudioFocus();
+        if (noisyReceiverRegistered) {
+            try { unregisterReceiver(noisyReceiver); } catch (Exception ignored) {}
+            noisyReceiverRegistered = false;
+        }
+        if (mediaSession != null) {
+            try { mediaSession.setActive(false); mediaSession.release(); } catch (Exception ignored) {}
+            mediaSession = null;
+        }
+        isPlaying = false;
+        activeService = null;
+        super.onDestroy();
+    }
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        return null;
+    }
+}
