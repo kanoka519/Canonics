@@ -1,5 +1,3 @@
-&lt;div align=&quot;center&quot;&gt;
-
 # Canonics
 
 **Psychoacoustic Headphone Equalization, Equal-Loudness Bayesian Psychophysics, and Resilient Empirical Bayes Preference Learning**
@@ -17,13 +15,9 @@
 [Citation](#technical-monograph--citation) •
 [License](#license--third-party-notices)
 
-&lt;/div&gt;
-
 ---
 
-&lt;p align=&quot;center&quot;&gt;
-  &lt;img src=&quot;paper/figures/fig1_algo_architecture.png&quot; alt=&quot;Canonics Closed-Loop Algorithmic Architecture&quot; width=&quot;92%&quot;&gt;
-&lt;/p&gt;
+
 
 ## Overview
 
@@ -38,9 +32,9 @@ Standardized headphone target curves (Harman In-Ear 2019, Harman Over-Ear 2018, 
 | Engine | Mathematical Formulation | Key Verified Properties |
 | :--- | :--- | :--- |
 | **1. Five-Stage Cut-First FR Auto-Fit** | Damped Levenberg–Marquardt (12 iter.) over a 10-band ISO peaking biquad cascade ($48\,\text{kHz}$, $Q=\sqrt{2}$) on a 240-pt log grid | Analytical $100\text{--}6000\,\text{Hz}$ vertical alignment; $w(f)=0.06$ above $10\,\text{kHz}$; $8\times$ $16\,\text{kHz}$ L2 penalty; Cut-First boost caps ($+4.5\,\text{dB}$ @ $8\,\text{kHz}$, $+1.5\,\text{dB}$ @ $16\,\text{kHz}$) |
-| **2. K-Neutral 4-Axis Orthogonal Basis ($V, V^+$)** | Constrained Gram–Schmidt orthogonalization on the ITU-R BS.1770-4 zero-loudness hyperplane $\mathcal{H}_K$ | 4 perceptual axes (*Bass, Vocal, Treble, Comfort*); $\kappa(V) = 1.810$; $\max_{i \neq j} |\cos\theta_{ij}| = 0.1754$; Moore–Penrose round-trip residual $\|V^+ V^\top - I_4\|_F = 6.66 \times 10^{-16}$ |
+| **2. K-Neutral 4-Axis Orthogonal Basis ($V, V^+$)** | Constrained Gram–Schmidt orthogonalization on the ITU-R BS.1770-4 zero-loudness hyperplane $\mathcal{H}_K$ | 4 perceptual axes (*Bass, Vocal, Treble, Comfort*); $\kappa(V) = 1.810$; $\max_{i \neq j} \lvert\cos\theta_{ij}\rvert = 0.1754$; Moore–Penrose round-trip residual $\lVert V^+ V^\top - I_4 \rVert_F = 6.66 \times 10^{-16}$ |
 | **3. Adaptive 1D Bayesian Psychophysics & Blind A/B** | Exact 151-point discrete posterior grid ($\Theta=[-7.5, +7.5]$) with logistic lapse model ($\beta=2.2, \varepsilon=0.10$) & Hybrid Drift Anchor ($\alpha_{\text{drift}}=0.04$) | Step clamp $[0.20, 1.65]$; $0.00\,\text{dB}$ K-weighted loudness lock; exact Binomial testing ($n_{\text{eff}} \ge 5$ one-sided, $n_{\text{eff}} \ge 6$ two-sided, $\alpha=0.05$); $V^+$ relative-delta projection ($w_{\text{sig}}=1.40$) |
-| **4. Resilient Empirical Bayes Prior Engine** | Cavity likelihood extraction + discounted conjugate precision ($\gamma=0.88$, $\sigma_{\min}=1.30$) + Huber clipping ($\Delta_{\max}=2.0$) | **Zero-Information Invariance** ($w_s=0 \implies \Delta\mu \equiv 0$); memory half-life $H = 5.42$ sessions ($\text{ESS}_\infty = 8.33$); **Consecutive-Surprise Reset** ($|s| \ge 2 \implies \gamma_{\text{eff}}=0.20, \Delta_{\max}=4.5, w_{\max}=0.48$); strict transducer slot isolation |
+| **4. Resilient Empirical Bayes Prior Engine** | Cavity likelihood extraction + discounted conjugate precision ($\gamma=0.88$, $\sigma_{\min}=1.30$) + Huber clipping ($\Delta_{\max}=2.0$) | **Zero-Information Invariance** ($w_s=0 \implies \Delta\mu \equiv 0$); memory half-life $H = 5.42$ sessions ($\text{ESS}_\infty = 8.33$); **Consecutive-Surprise Reset** ($\lvert s \rvert \ge 2 \implies \gamma_{\text{eff}}=0.20, \Delta_{\max}=4.5, w_{\max}=0.48$); strict transducer slot isolation |
 
 ---
 
@@ -48,11 +42,9 @@ Standardized headphone target curves (Harman In-Ear 2019, Harman Over-Ear 2018, 
 
 | K-Neutral Orthogonal Basis & Cosine Gram Matrix | Real-World Cut-First FR Fit (Noble FoKus Mystique) |
 | :---: | :---: |
-| &lt;img src=&quot;paper/figures/fig2_ortho_basis_kweight.png&quot; alt=&quot;K-Neutral Orthogonal Basis&quot; width=&quot;100%&quot;&gt; | &lt;img src=&quot;paper/figures/fig3_fr_fitting_mystique.png&quot; alt=&quot;FR Fitting Mystique&quot; width=&quot;100%&quot;&gt; |
+|  |  |
 
-&lt;p align=&quot;center&quot;&gt;
-  &lt;img src=&quot;paper/figures/fig4_rsi_ondevice_benchmark.png&quot; alt=&quot;Six-Regime Monte Carlo Benchmark&quot; width=&quot;92%&quot;&gt;
-&lt;/p&gt;
+
 
 ---
 
@@ -62,7 +54,7 @@ Standardized headphone target curves (Harman In-Ear 2019, Harman Over-Ear 2018, 
 
 Evaluated against the **Harman In-Ear 2019** target over $20\text{--}10{,}000\,\text{Hz}$:
 
-| Equalization Profile | 10-Band ISO Gains (`31 Hz` $\to$ `16 kHz`, dB) | Preamp | Target RMSE |
+| Equalization Profile | 10-Band ISO Gains (`31 Hz` to `16 kHz`, dB) | Preamp | Target RMSE |
 | :--- | :--- | :---: | :---: |
 | Raw Transducer (No EQ) | `[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]` | `0.00 dB` | `3.52 dB` |
 | Expert Manual Reference | `[-8.0, -5.0, -5.5, -4.0, 0.0, 0.0, -1.0, +0.5, -5.0, -4.0]` | `-1.00 dB` | `1.41 dB` |
@@ -81,7 +73,7 @@ Evaluated against the **Harman In-Ear 2019** target over $20\text{--}10{,}000\,\
 - **Zero-Click Invariance:** Exiting with $0$ clicks leaves $(\mu, \sigma)$ bit-for-bit unchanged (`1.92 -> 1.92`).
 - **Single-Session Outlier Immunity:** An extreme $\theta = -6.0$ outlier triggers only $s = -1$ and is bounded by Huber clipping (`1.64 -> 0.86 -> 1.31` immediate rebound).
 - **Transducer Slot Isolation:** Uncalibrated earphones (`-1.24 -> -2.41`) cause `0.00` cross-leakage into calibrated monitor slots (`+2.11`).
-- **Regime-Shift Recovery:** Two consecutive surprises (`|s| >= 2`) trigger rapid reset (`2.59 -> 1.71 -> -0.74 -> -1.21`), converging within 3 sessions.
+- **Regime-Shift Recovery:** Two consecutive surprises ($\lvert s \rvert \ge 2$) trigger rapid reset (`2.59 -> 1.71 -> -0.74 -> -1.21`), converging within 3 sessions.
 
 ---
 
