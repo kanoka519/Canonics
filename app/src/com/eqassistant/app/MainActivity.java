@@ -60,6 +60,7 @@ public class MainActivity extends Activity {
     private static final String KEY_FAVORITES = "favorites_json_v1";
     private static final String KEY_SCAN_FILTER_ENABLED = "scan_filter_enabled_v1";
     private static final String KEY_PLAY_MODE = "play_mode_v1";
+    private static final String KEY_SORT_MODE = "sort_mode_v1";
 
     private static WeakReference<MainActivity> activeInstance = null;
 
@@ -1004,6 +1005,31 @@ public class MainActivity extends Activity {
                 return getSharedPreferences(PLAYER_PREFS, Context.MODE_PRIVATE)
                     .getString(KEY_FAVORITES, "");
             } catch (Exception e) { return ""; }
+        }
+
+
+        @JavascriptInterface
+        public boolean saveSortMode(final String mode) {
+            final String valid = ("name_desc".equals(mode) || "recent".equals(mode)
+                || "folder".equals(mode) || "size_desc".equals(mode)) ? mode : "name_asc";
+            try {
+                getSharedPreferences(PLAYER_PREFS, Context.MODE_PRIVATE)
+                    .edit().putString(KEY_SORT_MODE, valid).apply();
+                return true;
+            } catch (Exception e) { return false; }
+        }
+
+        @JavascriptInterface
+        public String loadSortMode() {
+            try {
+                String m = getSharedPreferences(PLAYER_PREFS, Context.MODE_PRIVATE)
+                    .getString(KEY_SORT_MODE, "name_asc");
+                if ("name_desc".equals(m) || "recent".equals(m)
+                    || "folder".equals(m) || "size_desc".equals(m)) {
+                    return m;
+                }
+                return "name_asc";
+            } catch (Exception e) { return "name_asc"; }
         }
 
         @JavascriptInterface

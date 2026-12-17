@@ -1279,7 +1279,7 @@
         </div>
 
         <p class="pt-2 text-center text-[11px] text-zinc-500 leading-relaxed">
-          Canonics v2.4.6 · Android 16 (API 36)<br />
+          Canonics v2.4.7 · Android 16 (API 36)<br />
           100% 離線零連網權限 · GNU GPLv3 開源授權
         </p>
       </div>
@@ -6200,7 +6200,30 @@
       // Library UI State
       let plibTab = 'all';            // 'all' | 'folders' | 'albums' | 'favorites'
       let plibFilterSqOnly = false;
-      let plibSortMode = 'name_asc';  // 'name_asc' | 'name_desc' | 'recent' | 'folder' | 'size_desc'
+      const VALID_SORT_MODES = ['name_asc', 'name_desc', 'recent', 'folder', 'size_desc'];
+      const SORT_MODE_STORAGE_KEY = 'canonics_sort_mode_v1';
+      function loadSavedSortMode() {
+        let m = '';
+        try {
+          if (window.AndroidBridge && typeof window.AndroidBridge.loadSortMode === 'function') {
+            m = window.AndroidBridge.loadSortMode() || '';
+          }
+        } catch (e) {}
+        if (!m) {
+          try { m = localStorage.getItem(SORT_MODE_STORAGE_KEY) || ''; } catch (e) {}
+        }
+        return VALID_SORT_MODES.includes(m) ? m : 'name_asc';
+      }
+      function persistSortMode(mode) {
+        const valid = VALID_SORT_MODES.includes(mode) ? mode : 'name_asc';
+        try { localStorage.setItem(SORT_MODE_STORAGE_KEY, valid); } catch (e) {}
+        try {
+          if (window.AndroidBridge && typeof window.AndroidBridge.saveSortMode === 'function') {
+            window.AndroidBridge.saveSortMode(valid);
+          }
+        } catch (e) {}
+      }
+      let plibSortMode = loadSavedSortMode();  // 'name_asc' | 'name_desc' | 'recent' | 'folder' | 'size_desc'
       let plibSelectedFolder = null;
       let plibSelectedAlbumId = null;
       let customAlbums = [];          // [{ id, name, trackUris: [] }]
@@ -6950,10 +6973,15 @@
         renderLocalPlaylist();
       });
 
-      document.getElementById('player-sort-select')?.addEventListener('change', (e) => {
-        plibSortMode = e.target.value;
-        renderLocalPlaylist();
-      });
+      const playerSortSelectEl = document.getElementById('player-sort-select');
+      if (playerSortSelectEl) {
+        playerSortSelectEl.value = plibSortMode;
+        playerSortSelectEl.addEventListener('change', (e) => {
+          plibSortMode = VALID_SORT_MODES.includes(e.target.value) ? e.target.value : 'name_asc';
+          persistSortMode(plibSortMode);
+          renderLocalPlaylist();
+        });
+      }
 
       document.getElementById('btn-player-pick-folder')?.addEventListener('click', () => {
         if (window.AndroidBridge && typeof window.AndroidBridge.pickMusicFolder === 'function') {
