@@ -1279,7 +1279,7 @@
         </div>
 
         <p class="pt-2 text-center text-[11px] text-zinc-500 leading-relaxed">
-          Canonics v2.4.2 · Android 16 (API 36)<br />
+          Canonics v2.4.6 · Android 16 (API 36)<br />
           100% 離線零連網權限 · GNU GPLv3 開源授權
         </p>
       </div>
@@ -7053,6 +7053,8 @@
           const st = JSON.parse(window.AndroidBridge.getPlayerState());
           const next = st.playMode === 'order' ? 'one' : (st.playMode === 'one' ? 'shuffle' : 'order');
           window.AndroidBridge.playerSetMode(next);
+          const btn = document.getElementById('btn-np-mode');
+          if (btn) btn.textContent = next === 'one' ? '單曲1' : (next === 'shuffle' ? '隨機' : '順序');
         } catch (e) {}
       });
       document.getElementById('btn-np-queue')?.addEventListener('click', openQueueSheet);
@@ -7461,9 +7463,6 @@
         const restoredLast = restoreLastActiveEq();
         refreshGlobalEqUI();
         renderAll();
-        if (restoredLast && typeof showToast === 'function') {
-          showToast('已自動套用上次使用的 EQ 曲線');
-        }
         const builtin = BUILTIN_TRACKS[state.track];
         if (builtin) {
           document.getElementById('custom-audio-title').textContent = builtin.title;

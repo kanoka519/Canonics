@@ -59,6 +59,7 @@ public class MainActivity extends Activity {
     private static final String KEY_CUSTOM_ALBUMS = "custom_albums_json_v1";
     private static final String KEY_FAVORITES = "favorites_json_v1";
     private static final String KEY_SCAN_FILTER_ENABLED = "scan_filter_enabled_v1";
+    private static final String KEY_PLAY_MODE = "play_mode_v1";
 
     private static WeakReference<MainActivity> activeInstance = null;
 
@@ -200,6 +201,14 @@ public class MainActivity extends Activity {
                 }
             }
         });
+
+        // Restore persisted playback mode (order | one | shuffle) before WebView loads
+        try {
+            String savedPlayMode = getSharedPreferences(PLAYER_PREFS, MODE_PRIVATE).getString(KEY_PLAY_MODE, "order");
+            if ("order".equals(savedPlayMode) || "one".equals(savedPlayMode) || "shuffle".equals(savedPlayMode)) {
+                MusicPlayerService.playMode = savedPlayMode;
+            }
+        } catch (Exception ignored) {}
 
         webView.loadUrl("file:///android_asset/index.html");
 
@@ -495,6 +504,7 @@ public class MainActivity extends Activity {
                 MusicPlayerService.currentIndex = -1;
             }
         }
+        MusicPlayerService.restoreLastTrackIfIdle(MainActivity.this);
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
@@ -875,12 +885,19 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void playerSetMode(final String mode) {
+            final String validMode = ("one".equals(mode) || "shuffle".equals(mode)) ? mode : "order";
+            MusicPlayerService.playMode = validMode;
+            try {
+                getSharedPreferences(PLAYER_PREFS, Context.MODE_PRIVATE)
+                    .edit().putString(KEY_PLAY_MODE, validMode).apply();
+            } catch (Exception ignored) {}
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
+                    notifyPlayerStateChanged();
                     Intent i = new Intent(MainActivity.this, MusicPlayerService.class);
                     i.setAction(MusicPlayerService.ACTION_SET_MODE);
-                    i.putExtra(MusicPlayerService.EXTRA_PLAY_MODE, mode);
+                    i.putExtra(MusicPlayerService.EXTRA_PLAY_MODE, validMode);
                     startPlayerServiceCompat(i, false);
                 }
             });

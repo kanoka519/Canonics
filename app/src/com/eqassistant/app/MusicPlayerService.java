@@ -55,6 +55,10 @@ public class MusicPlayerService extends Service {
     public static final String EXTRA_EQ_ENABLED = "eq_enabled";
 
     private static final String CHANNEL_ID = "eq_local_player_channel";
+    private static final String PLAYER_PREFS = "eq_local_player_prefs";
+    private static final String KEY_PLAY_MODE = "play_mode_v1";
+    private static final String KEY_LAST_TRACK_URI = "last_track_uri_v1";
+    private static final String KEY_LAST_TRACK_NAME = "last_track_name_v1";
     private static final int NOTIF_ID = 4002;
 
     // Exact geometric-mean upper cutoffs matching ISO 10-band frequencies
@@ -111,7 +115,7 @@ public class MusicPlayerService extends Service {
     private AudioFocusRequest focusRequest = null;
     private boolean noisyReceiverRegistered = false;
     private final Random rng = new Random();
-    private volatile long playToken = 0L;
+    private static volatile long playToken = 0L;
 
     private final BroadcastReceiver noisyReceiver = new BroadcastReceiver() {
         @Override
@@ -155,6 +159,12 @@ public class MusicPlayerService extends Service {
     public void onCreate() {
         super.onCreate();
         activeService = this;
+        try {
+            String saved = getSharedPreferences(PLAYER_PREFS, Context.MODE_PRIVATE).getString(KEY_PLAY_MODE, "order");
+            if ("order".equals(saved) || "one".equals(saved) || "shuffle".equals(saved)) {
+                playMode = saved;
+            }
+        } catch (Exception ignored) {}
         audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         createNotificationChannel();
         initMediaSession();
@@ -246,6 +256,10 @@ public class MusicPlayerService extends Service {
             String m = intent.getStringExtra(EXTRA_PLAY_MODE);
             if ("order".equals(m) || "one".equals(m) || "shuffle".equals(m)) {
                 playMode = m;
+                try {
+                    getSharedPreferences(PLAYER_PREFS, Context.MODE_PRIVATE)
+                        .edit().putString(KEY_PLAY_MODE, m).apply();
+                } catch (Exception ignored) {}
             }
             MainActivity.notifyPlayerStateChanged();
             return START_NOT_STICKY;
@@ -374,6 +388,14 @@ public class MusicPlayerService extends Service {
         currentFormat = item.ext.toUpperCase(Locale.US);
         currentArtDataUri = "";
 
+        try {
+            getSharedPreferences(PLAYER_PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_LAST_TRACK_URI, item.uriString)
+                .putString(KEY_LAST_TRACK_NAME, item.name)
+                .apply();
+        } catch (Exception ignored) {}
+
         if (!requestAudioFocus()) {
             lastError = "無法取得系統音訊焦點";
             isPlaying = false;
@@ -450,6 +472,118 @@ public class MusicPlayerService extends Service {
             syncGlobalEqPause(false);
             MainActivity.notifyPlayerStateChanged();
         }
+    }
+
+
+    public static void restoreLastTrackIfIdle(final Context ctx) {
+        if (ctx == null || isPlaying || currentIndex >= 0) return;
+        final String savedUri;
+        final String savedName;
+        try {
+            android.content.SharedPreferences sp = ctx.getApplicationContext()
+                .getSharedPreferences(PLAYER_PREFS, Context.MODE_PRIVATE);
+            savedUri = sp.getString(KEY_LAST_TRACK_URI, "");
+            savedName = sp.getString(KEY_LAST_TRACK_NAME, "");
+        } catch (Exception e) {
+            return;
+        }
+        if ((savedUri == null || savedUri.isEmpty()) && (savedName == null || savedName.isEmpty())) return;
+
+        final int matchedIdx;
+        final TrackItem matchedItem;
+        synchronized (playlist) {
+            if (playlist.isEmpty()) return;
+            int idx = -1;
+            if (savedUri != null && !savedUri.isEmpty()) {
+                for (int i = 0; i < playlist.size(); i++) {
+                    if (savedUri.equals(playlist.get(i).uriString)) {
+                        idx = i;
+                        break;
+                    }
+                }
+            }
+            if (idx < 0 && savedName != null && !savedName.isEmpty()) {
+                for (int i = 0; i < playlist.size(); i++) {
+                    if (savedName.equals(playlist.get(i).name)) {
+                        idx = i;
+                        break;
+                    }
+                }
+            }
+            if (idx < 0) return;
+            matchedIdx = idx;
+            matchedItem = playlist.get(idx);
+            synchronized (activeQueue) {
+                activeQueue.clear();
+                for (int i = 0; i < playlist.size(); i++) activeQueue.add(i);
+                queuePosition = matchedIdx;
+            }
+        }
+
+        if (isPlaying || currentIndex >= 0) return;
+        final long token = ++playToken;
+        currentIndex = matchedIdx;
+        currentUri = matchedItem.uriString;
+        currentTitle = stripExtension(matchedItem.name);
+        currentArtist = matchedItem.folder;
+        currentAlbum = matchedItem.folder;
+        currentFormat = matchedItem.ext.toUpperCase(Locale.US);
+        currentArtDataUri = "";
+        durationMs = 0;
+        positionMs = 0;
+        MainActivity.notifyPlayerStateChanged();
+
+        final Context appCtx = ctx.getApplicationContext();
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                MediaMetadataRetriever mmr = null;
+                try {
+                    mmr = new MediaMetadataRetriever();
+                    mmr.setDataSource(appCtx, Uri.parse(matchedItem.uriString));
+                    if (token != playToken) return;
+                    String t = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE);
+                    String a = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST);
+                    String alb = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM);
+                    String durStr = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
+                    if (t != null && !t.trim().isEmpty()) currentTitle = t.trim();
+                    if (a != null && !a.trim().isEmpty()) currentArtist = a.trim();
+                    if (alb != null && !alb.trim().isEmpty()) currentAlbum = alb.trim();
+                    if (durStr != null && !durStr.trim().isEmpty()) {
+                        try { durationMs = Math.max(0, Integer.parseInt(durStr.trim())); } catch (Exception ignored) {}
+                    }
+                    byte[] pic = mmr.getEmbeddedPicture();
+                    if (pic != null && pic.length > 0 && pic.length <= 8 * 1024 * 1024 && token == playToken) {
+                        BitmapFactory.Options opts = new BitmapFactory.Options();
+                        opts.inJustDecodeBounds = true;
+                        BitmapFactory.decodeByteArray(pic, 0, pic.length, opts);
+                        int maxDim = Math.max(opts.outWidth, opts.outHeight);
+                        int sample = 1;
+                        while (maxDim / sample > 480) sample *= 2;
+                        opts.inJustDecodeBounds = false;
+                        opts.inSampleSize = sample;
+                        Bitmap bmp = BitmapFactory.decodeByteArray(pic, 0, pic.length, opts);
+                        if (bmp != null) {
+                            ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                            bmp.compress(Bitmap.CompressFormat.JPEG, 82, baos);
+                            bmp.recycle();
+                            String b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP);
+                            if (token == playToken) {
+                                currentArtDataUri = "data:image/jpeg;base64," + b64;
+                            }
+                        }
+                    }
+                    if (token == playToken) {
+                        MainActivity.notifyPlayerStateChanged();
+                    }
+                } catch (Exception ignored) {
+                } finally {
+                    if (mmr != null) {
+                        try { mmr.release(); } catch (Exception ignored) {}
+                    }
+                }
+            }
+        }).start();
     }
 
     private void loadMetadataAndArtAsync(String uriStr, long token) {
