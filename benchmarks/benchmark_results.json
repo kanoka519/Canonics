@@ -1,0 +1,136 @@
+{
+  "regimes": {
+    "R1_stable": {
+      "C0_static": {
+        "mae": 0.529,
+        "clicks": 3.639,
+        "p95": 1.7342
+      },
+      "C3_cycle1_warm": {
+        "mae": 0.2188,
+        "clicks": 1.827,
+        "p95": 0.8828
+      },
+      "C5_passive": {
+        "mae": 0.3697,
+        "clicks": 3.075,
+        "p95": 1.1647
+      },
+      "C5_warm_promoted": {
+        "mae": 0.2379,
+        "clicks": 1.613,
+        "p95": 0.8837
+      }
+    },
+    "R2_cross_hp": {
+      "C0_static": {
+        "mae": 0.4005,
+        "clicks": 3.14,
+        "p95": 1.5826
+      },
+      "C3_cycle1_warm": {
+        "mae": 0.2357,
+        "clicks": 1.799,
+        "p95": 0.9226
+      },
+      "C5_passive": {
+        "mae": 0.2577,
+        "clicks": 2.813,
+        "p95": 1.0606
+      },
+      "C5_warm_promoted": {
+        "mae": 0.2393,
+        "clicks": 1.749,
+        "p95": 0.9131
+      }
+    },
+    "R3_taste_drift": {
+      "C0_static": {
+        "mae": 0.2945,
+        "clicks": 2.563,
+        "p95": 1.208
+      },
+      "C3_cycle1_warm": {
+        "mae": 0.6689,
+        "clicks": 2.333,
+        "p95": 2.1907
+      },
+      "C5_passive": {
+        "mae": 0.3652,
+        "clicks": 2.47,
+        "p95": 1.677
+      },
+      "C5_warm_promoted": {
+        "mae": 0.3787,
+        "clicks": 1.961,
+        "p95": 1.569
+      }
+    },
+    "R4_poison_20pct": {
+      "C0_static": {
+        "mae": 0.3796,
+        "clicks": 3.015,
+        "p95": 1.4727
+      },
+      "C3_cycle1_warm": {
+        "mae": 0.227,
+        "clicks": 1.835,
+        "p95": 0.8705
+      },
+      "C5_passive": {
+        "mae": 0.3582,
+        "clicks": 2.81,
+        "p95": 1.1986
+      },
+      "C5_warm_promoted": {
+        "mae": 0.2617,
+        "clicks": 1.689,
+        "p95": 1.0196
+      }
+    },
+    "R5_confirm_bias": {
+      "C0_static": {
+        "mae": 0.5554,
+        "clicks": 3.872,
+        "p95": 1.6867
+      },
+      "C3_cycle1_warm": {
+        "mae": 0.356,
+        "clicks": 2.389,
+        "p95": 1.1078
+      },
+      "C5_passive": {
+        "mae": 0.3711,
+        "clicks": 3.246,
+        "p95": 1.1447
+      },
+      "C5_warm_promoted": {
+        "mae": 0.3232,
+        "clicks": 2.02,
+        "p95": 1.0199
+      }
+    },
+    "R6_mixed_signals": {
+      "C0_static": {
+        "mae": 0.5138,
+        "clicks": 3.607,
+        "p95": 1.6564
+      },
+      "C3_cycle1_warm": {
+        "mae": 0.2224,
+        "clicks": 1.849,
+        "p95": 0.8881
+      },
+      "C5_passive": {
+        "mae": 0.3494,
+        "clicks": 3.079,
+        "p95": 1.142
+      },
+      "C5_warm_promoted": {
+        "mae": 0.2374,
+        "clicks": 1.517,
+        "p95": 0.8878
+      }
+    }
+  }
+}

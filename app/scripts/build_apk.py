@@ -30,7 +30,8 @@ ZIPALIGN = os.path.join(BUILD_TOOLS, "zipalign")
 APKSIGNER = os.path.join(BUILD_TOOLS, "apksigner")
 
 def run(cmd):
-    print("+", " ".join(cmd))
+    safe = ["<REDACTED>" if (i > 0 and cmd[i-1] in ("--ks-pass", "--key-pass")) else c for i, c in enumerate(cmd)]
+    print("+", " ".join(safe))
     subprocess.check_call(cmd)
 
 def main():
@@ -71,7 +72,7 @@ def main():
             if fn.endswith(".class"):
                 class_files.append(os.path.join(r, fn))
 
-    run([D8, "--lib", PLATFORM_JAR, "--min-api", "28", "--output", dex_dir] + class_files)
+    run([D8, "--lib", PLATFORM_JAR, "--min-api", "24", "--output", dex_dir] + class_files)
     run(["zip", "-j", unaligned_apk, os.path.join(dex_dir, "classes.dex")])
     run([ZIPALIGN, "-f", "-p", "4", unaligned_apk, aligned_apk])
 
@@ -82,13 +83,15 @@ def main():
         run([
             APKSIGNER, "sign",
             "--ks", ks, "--ks-key-alias", key_alias,
-            "--ks-pass", f"pass:{ks_pass}",
+            "--ks-pass", "env:KEYSTORE_PASS",
             "--out", final_apk, aligned_apk,
         ])
-        print(f"Signed APK created at: {final_apk}")
+        run([APKSIGNER, "verify", "--verbose", final_apk])
+        print(f"Signed and verified APK created at: {final_apk}")
     else:
-        shutil.copy2(aligned_apk, final_apk)
-        print(f"Unsigned aligned APK created at: {final_apk} (set KEYSTORE_PATH & KEYSTORE_PASS to sign)")
+        unsigned_out = os.path.join(DIST_DIR, "Canonics-unsigned.apk")
+        shutil.copy2(aligned_apk, unsigned_out)
+        print(f"Unsigned aligned APK created at: {unsigned_out} (set KEYSTORE_PATH & KEYSTORE_PASS to sign)")
 
 if __name__ == "__main__":
     main()

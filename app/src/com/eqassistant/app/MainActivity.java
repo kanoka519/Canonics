@@ -891,7 +891,8 @@ public class MainActivity extends Activity {
             final float[] gains = parseGainsCsv(gainsCsv);
             if (gains == null) return;
             System.arraycopy(gains, 0, MusicPlayerService.sharedGains, 0, 10);
-            MusicPlayerService.sharedPreamp = preampDb;
+            float safePreamp = (Float.isNaN(preampDb) || Float.isInfinite(preampDb)) ? 0.0f : Math.max(-24.0f, Math.min(6.0f, preampDb));
+            MusicPlayerService.sharedPreamp = safePreamp;
             MusicPlayerService.eqEnabled = eqEnabled;
             if (!MusicPlayerService.isPrepared) return;
             runOnUiThread(new Runnable() {

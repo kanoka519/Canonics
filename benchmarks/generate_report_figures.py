@@ -278,10 +278,15 @@ def make_fig4():
 
     # Exact verified Cycle 3 300-run Monte Carlo MAE_late results
     regimes = ["R1\nStable", "R2\nCross-HP", "R3\nDrift", "R4\nPoison", "R5\nConfirm", "R6\nMixed"]
-    mae_c0 = [0.529, 0.400, 0.294, 0.380, 0.555, 0.514]
-    mae_c3 = [0.224, 0.218, 0.823, 0.228, 0.372, 0.227]
-    mae_c5p = [0.335, 0.251, 0.327, 0.311, 0.334, 0.327]
-    mae_c5w = [0.235, 0.227, 0.357, 0.249, 0.290, 0.221]
+    import json as _json
+    _bjson = os.path.join(os.path.dirname(os.path.abspath(__file__)), "benchmark_results.json")
+    with open(_bjson, "r", encoding="utf-8") as _bf:
+        _bres = _json.load(_bf)["regimes"]
+    _rkeys = ["R1_stable", "R2_cross_hp", "R3_taste_drift", "R4_poison_20pct", "R5_confirm_bias", "R6_mixed_signals"]
+    mae_c0  = [_bres[k]["C0_static"]["mae"] for k in _rkeys]
+    mae_c3  = [_bres[k]["C3_cycle1_warm"]["mae"] for k in _rkeys]
+    mae_c5p = [_bres[k]["C5_passive"]["mae"] for k in _rkeys]
+    mae_c5w = [_bres[k]["C5_warm_promoted"]["mae"] for k in _rkeys]
 
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(7.6, 3.2), gridspec_kw={"width_ratios": [1.25, 1.0]})
 

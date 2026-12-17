@@ -99,8 +99,7 @@ def simulate_session(theta_true, prior_mu, prior_sigma, x0=0.0, n_clicks=4,
             like_mean = float(np.clip(like_mean, -7.5, 7.5))
             like_prec = delta_prec
         else:
-            like_mean = x
-            like_prec = 0.12 * min(clicks_used, 3)
+            like_mean, like_prec = 0.0, 0.0
 
     return x, clicks_used, post_mean, post_var, like_mean, like_prec, clicks_to_target
 
@@ -120,15 +119,9 @@ class PriorLearnerV3:
             return 0.0, FACTORY_SIGMA, 0.0, 'prior'
 
         mu_s, tau_s, st_s = self.slots.get(slot_id, [0.0, tau_0, 0])
-        if is_fr_calibrated:
-            tg = max(0.0, self.tau_global - tau_0)
-            ts = max(0.0, tau_s - tau_0)
-            tc = tau_0 + 0.6 * tg + ts
-            mc = (0.6 * tg * self.mu_global + ts * mu_s) / tc
-        else:
-            ts = max(0.0, tau_s - tau_0)
-            tc = tau_0 + ts
-            mc = (ts * mu_s) / tc
+        # Strict per-slot isolation (no cross-slot global blending, matching shipped app/assets/index.html)
+        tc = tau_s
+        mc = mu_s
 
         if self.mode == 'C3_cycle1_warm':
             sc = float(np.clip(np.sqrt(1.0 / tc), 1.25, FACTORY_SIGMA))
@@ -174,6 +167,9 @@ class PriorLearnerV3:
             obs_use = x_end
             w = min(max(obs_prec, 0.35) * signal_weight, max_session_prec * 1.6)
             streak = 0
+        elif obs_prec <= 0.08:
+            # Strict Zero-Information Invariance: non-shift session with no Fisher gain leaves (mu, tau) unchanged
+            return [mu_old, tau_old, streak]
         else:
             gamma_eff = 0.88
             max_innov = 2.0
@@ -191,7 +187,7 @@ class PriorLearnerV3:
         return [float(np.clip(mu_new, -5.0, 5.0)), tau_new, streak]
 
     def update(self, slot_id, is_fr_calibrated, x_end, clicks_used, like_mean, like_prec, signal_weight=1.0):
-        if self.mode == 'C0_static' or clicks_used == 0 or like_prec <= 1e-4:
+        if self.mode == 'C0_static' or clicks_used < 2:
             return
         tau_0 = 1.0 / (FACTORY_SIGMA ** 2)
         use_reset = (self.mode != 'C3_cycle1_warm')
@@ -303,8 +299,20 @@ def run_benchmark(modes, n_runs=300, n_sessions=25, seed=101):
         avg_cl = np.mean([summary[r][m][1] for r in regimes])
         avg_p95 = np.mean([summary[r][m][2] for r in regimes])
         print(f"{m:<18} | {avg_mae:12.3f} | {avg_cl:10.2f} | {avg_p95:8.3f}")
+    return summary
 
 if __name__ == '__main__':
     check_projection_geometry()
     modes = ['C0_static', 'C3_cycle1_warm', 'C5_passive', 'C5_warm_promoted']
-    run_benchmark(modes, n_runs=300, n_sessions=25)
+    summary = run_benchmark(modes, n_runs=300, n_sessions=25)
+    import json, os as _os
+    _out_json = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "benchmark_results.json")
+    _payload = {"regimes": {}}
+    for rname, mdict in summary.items():
+        _payload["regimes"][rname] = {
+            m: {"mae": round(float(v[0]), 4), "clicks": round(float(v[1]), 3), "p95": round(float(v[2]), 4)}
+            for m, v in mdict.items()
+        }
+    with open(_out_json, "w", encoding="utf-8") as _jf:
+        json.dump(_payload, _jf, indent=2)
+    print(f"[EXPORTED] {_out_json}")

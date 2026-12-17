@@ -1852,6 +1852,7 @@
       }
 
       function ensureSlotEntry(key, label) {
+        if (!key || key === '__proto__' || key === 'constructor' || key === 'prototype') key = 'default_slot';
         if (!personalPriorState.slots[key]) {
           personalPriorState.slots[key] = {
             label: label || key,
@@ -1978,15 +1979,16 @@
       function previewAxisBayesStep(axis, dir) {
         const entry = (state.axisBayes && state.axisBayes[axis])
           ? state.axisBayes[axis]
-          : { x: 0.0, post: BAYES_PRIOR, anchor: BAYES_PRIOR };
+          : { x: 0.0, eqX: 0.0, post: BAYES_PRIOR, anchor: BAYES_PRIOR };
         const prevX = entry.x;
+        const heardX = (typeof entry.eqX === 'number') ? entry.eqX : prevX;
         const post = entry.post;
         const anchor = entry.anchor || BAYES_PRIOR;
         let sum = 0;
         let weightedSum = 0;
         for (let i = 0; i < BAYES_GRID.length; i++) {
           const pMixed = (1 - BAYES_DRIFT) * post[i] + BAYES_DRIFT * anchor[i];
-          const z = BAYES_BETA * dir * (BAYES_GRID[i] - prevX);
+          const z = BAYES_BETA * dir * (BAYES_GRID[i] - heardX);
           const sig = 1 / (1 + Math.exp(-Math.max(-30, Math.min(30, z))));
           const like = (1 - BAYES_LAPSE) * sig + 0.5 * BAYES_LAPSE;
           const val = pMixed * like;
@@ -2025,6 +2027,9 @@
           obsUse = xEnd;
           w = Math.min(Math.max(obsPrec, 0.35) * signalWeight, 0.48);
           streak = 0;
+        } else if (obsPrec <= 0.08) {
+          // Strict Zero-Information Invariance: non-shift session with no Fisher gain leaves (mu, tau) unchanged
+          return [Number(muOld.toFixed(4)), Number(tauOld.toFixed(5)), streak];
         }
 
         const tauPrevEff = gammaEff * Math.max(0.0, tauOld - PP_TAU0);
@@ -2061,10 +2066,11 @@
           const postPrec = 1.0 / Math.max(postVar, 0.05);
           const deltaPrec = Math.max(0.0, postPrec - priorPrec);
 
-          if (deltaPrec <= 0.08) return; // Strict Zero-Information Invariance: no Fisher gain => no update
           const actualEnd = (typeof entry.eqX === 'number') ? entry.eqX : entry.x;
-          const likeMean = Math.max(-7.5, Math.min(7.5, (postMean * postPrec - priorMu * priorPrec) / deltaPrec));
-          const likePrec = deltaPrec;
+          const likeMean = (deltaPrec > 0.08)
+            ? Math.max(-7.5, Math.min(7.5, (postMean * postPrec - priorMu * priorPrec) / deltaPrec))
+            : actualEnd;
+          const likePrec = (deltaPrec > 0.08) ? deltaPrec : 0.0;
           slot.axes[ax] = robustConjugateUpdateAxis(slot.axes[ax], actualEnd, entry.clicks, likeMean, likePrec, 1.0);
           entry.committed = true;
           updatedAxes += 1;
@@ -4206,8 +4212,8 @@
             return `
               <div class="rounded-lg bg-[#141418]/90 border border-white/10 px-3 py-2 flex items-center justify-between gap-2">
                 <div>
-                  <div class="text-zinc-100 font-medium">#${roundNo} ${item.label}</div>
-                  <div class="text-[11px] text-zinc-400">${item.manual ? `類型：${item.axisName}` : `軸向：${item.axisName} · 步長 ${Math.round(item.eta * 100)}%`}</div>
+                  <div class="text-zinc-100 font-medium">#${roundNo} ${escapeHtml(item.label)}</div>
+                  <div class="text-[11px] text-zinc-400">${item.manual ? `類型：${escapeHtml(item.axisName)}` : `軸向：${escapeHtml(item.axisName)} · 步長 ${Math.round(item.eta * 100)}%`}</div>
                 </div>
                 ${item.reversed ? '<span class="shrink-0 rounded bg-amber-500/15 border border-amber-500/30 px-1.5 py-0.5 text-[10px] text-amber-300">反轉縮步</span>' : ''}
               </div>

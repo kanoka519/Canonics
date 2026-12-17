@@ -378,9 +378,9 @@ public class GlobalEqService extends Service {
     private void startMediaForeground() {
         Notification n = buildNotification();
         if (Build.VERSION.SDK_INT >= 29) {
-            startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+            try { startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK); } catch (Exception ignoredFgEx) { /* Android 12+ background fg guard */ }
         } else {
-            startForeground(NOTIF_ID, n);
+            try { startForeground(NOTIF_ID, n); } catch (Exception ignoredFgEx) { /* Android 12+ background fg guard */ }
         }
     }
 
