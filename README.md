@@ -2,10 +2,10 @@
 
 **Psychoacoustic Headphone Equalization, Equal-Loudness Bayesian Psychophysics, and Resilient Empirical Bayes Preference Learning**
 
-[License: GPL v3](https://www.google.com/search?q=LICENSE)
-[Android API](https://www.google.com/search?q=app%2FAndroidManifest.xml)
-[Monograph](https://www.google.com/search?q=paper%2FCore_Algorithms_and_Intelligent_Audio_Personalization_Report.pdf)
-[Privacy](https://www.google.com/search?q=app%2FAndroidManifest.xml)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
+[![Android API](https://img.shields.io/badge/Android-API%2036%20(Min%2028)-3DDC84.svg?logo=android&logoColor=white)](app/AndroidManifest.xml)
+[![Monograph](https://img.shields.io/badge/Technical%20Monograph-20%20Pages%20PDF-16365C.svg)](paper/Core_Algorithms_and_Intelligent_Audio_Personalization_Report.pdf)
+[![Privacy](https://img.shields.io/badge/Network-100%25%20Offline%20Zero%20Permissions-success.svg)](app/AndroidManifest.xml)
 
 [Core Algorithms](#core-algorithmic-architecture) •
 [Visual Highlights](#visual-highlights) •
@@ -17,7 +17,7 @@
 
 ---
 
-
+![Canonics Closed-Loop Algorithmic Architecture](paper/figures/fig1_algo_architecture.png)
 
 ## Overview
 
@@ -42,9 +42,9 @@ Standardized headphone target curves (Harman In-Ear 2019, Harman Over-Ear 2018, 
 
 | K-Neutral Orthogonal Basis & Cosine Gram Matrix | Real-World Cut-First FR Fit (Noble FoKus Mystique) |
 | :---: | :---: |
-|  |  |
+| ![K-Neutral Orthogonal Basis](paper/figures/fig2_ortho_basis_kweight.png) | ![Real-World Cut-First FR Fit](paper/figures/fig3_fr_fitting_mystique.png) |
 
-
+![Six-Regime 300-Run Monte Carlo Benchmark](paper/figures/fig4_rsi_ondevice_benchmark.png)
 
 ---
 
@@ -94,10 +94,9 @@ canonics/
 │   ├── rsi_ondevice_prior_cycle3.py
 │   ├── generate_report_figures.py
 │   └── generate_expanded_figures.py
-├── paper/                        # 19-page publication-grade English technical monograph
+├── paper/                        # 20-page publication-grade English technical monograph
 │   ├── Core_Algorithms_and_Intelligent_Audio_Personalization_Report.pdf
-│   ├── Core_Algorithms_and_Intelligent_Audio_Personalization_Report.tex
-│   └── figures/                  # All 8 publication-grade 300-DPI figures
+│   │   └── figures/                  # All 8 publication-grade 300-DPI figures
 ├── LICENSE                       # GNU General Public License v3.0
 ├── THIRD_PARTY_NOTICES.md        # MIT / Apache-2.0 notices & audio track exclusions
 ├── .gitignore                    # Excludes keystores, build artifacts, and TeX auxiliaries
@@ -138,14 +137,14 @@ python3 app/scripts/build_apk.py
 
 ## Technical Monograph & Citation
 
-The full 19-page mathematical monograph—including formal proofs of **Theorem 7.1 (Zero-Information Invariance)** and **Theorem 7.2 (Bounded Steady-State Precision & Memory Half-Life)**, exact ITU-R BS.1770-4 biquad coefficients, full $V$ and $V^+$ matrices, pseudocode Algorithms 1–3, and the 33-knot target tables—is available in [paper/Core\_Algorithms\_and\_Intelligent\_Audio\_Personalization\_Report.pdf](https://www.google.com/search?q=paper%2FCore_Algorithms_and_Intelligent_Audio_Personalization_Report.pdf).
+The full 20-page mathematical monograph—including formal proofs of **Theorem 7.1 (Zero-Information Invariance)** and **Theorem 7.2 (Bounded Steady-State Precision & Memory Half-Life)**, exact ITU-R BS.1770-4 biquad coefficients, full $V$ and $V^+$ matrices, pseudocode Algorithms 1–3, and the 33-knot target tables—is available in [`paper/Core_Algorithms_and_Intelligent_Audio_Personalization_Report.pdf`](paper/Core_Algorithms_and_Intelligent_Audio_Personalization_Report.pdf).
 
 ```bibtex
 @techreport{canonics2026,
   title  = {Psychoacoustic Frequency-Response Fitting, Equal-Loudness Bayesian Psychophysics, and Resilient Empirical Bayes Preference Learning for Personalized Audio Equalization},
   author = {Canonics Contributors},
   year   = {2026},
-  url    = {https://github.com/kanon519/canonics}
+  url    = {https://github.com/kanoka519/canonics}
 }
 ```
 
@@ -153,6 +152,6 @@ The full 19-page mathematical monograph—including formal proofs of **Theorem 7
 
 ## License & Third-Party Notices
 
-- **Canonics Source Code:** Licensed under the **[GNU General Public License v3.0 (GPL-3.0)](https://www.google.com/search?q=LICENSE)**.
-- **Third-Party Components:** Incorporates GPLv3-compatible MIT-licensed target curves ([AutoEq](https://www.google.com/search?q=https%3A%2F%2Fgithub.com%2Fjaakkopasanen%2FAutoEq), Copyright © Jaakko Pasanen), [Tailwind CSS](https://www.google.com/search?q=https%3A%2F%2Ftailwindcss.com%2F) (MIT), and Android Platform APIs (AOSP, Apache-2.0).
-- **Audio Track Exclusion:** Built-in reference listening tracks (*All Comes to Life*, *Dummy* by Ghost_k, and Vivaldi's *Spring*, 1st Movement) are **excluded from the GPLv3 code license** and remain under their respective original authors' terms. See [THIRD\_PARTY\_NOTICES.md](https://www.google.com/search?q=THIRD_PARTY_NOTICES.md) for full details.
+- **Canonics Source Code:** Licensed under the **[GNU General Public License v3.0 (GPL-3.0)](LICENSE)**.
+- **Third-Party Components:** Incorporates GPLv3-compatible MIT-licensed target curves ([AutoEq](https://github.com/jaakkopasanen/AutoEq), Copyright © Jaakko Pasanen), [Tailwind CSS](https://tailwindcss.com/) (MIT), and Android Platform APIs (AOSP, Apache-2.0).
+- **Audio Track Exclusion:** Built-in reference listening tracks (*All Comes to Life*, *Dummy* by Ghost_k, and Vivaldi's *Spring*, 1st Movement) are **excluded from the GPLv3 code license** and remain under their respective original authors' terms. See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for full details.
