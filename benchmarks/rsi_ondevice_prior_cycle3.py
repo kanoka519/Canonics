@@ -1,3 +1,16 @@
+"""Canonics RSI Cycle 3 On-Device Prior Benchmark (Production-Aligned v2.4.4).
+
+Methodology & Limitations:
+- Oracle Stopping: Simulated sessions terminate clicking when |x - theta_true| <= stop_tol
+  (ground-truth distance). Because warm-start initializations begin closer to theta_true,
+  reported clicks-to-target gains represent a well-specified upper bound rather than
+  blind real-listener stopping behavior.
+- Well-Specified Listener Model: User response slope (beta) and lapse (epsilon) match
+  the Bayesian inference model.
+- Metric Definitions: Reported MAE averages over the late-session evaluation window;
+  clicks_to_target is right-censored at n_clicks + 1; 180,000 total sessions counts
+  mode-sessions across evaluated configurations.
+"""
 import numpy as np
 
 # Exact Canonics v2.3.0 constants
@@ -61,6 +74,8 @@ def simulate_session(theta_true, prior_mu, prior_sigma, x0=0.0, n_clicks=4,
             return x, 0, prior_mu, prior_sigma**2, 0.0, 0.0, clicks_to_target
 
     for c in range(1, n_clicks + 1):
+        # LIMITATION (Oracle Stopping): terminates clicks using ground-truth |x - theta_true| <= stop_tol;
+        # serves as a well-specified upper-bound efficiency benchmark (warm-start benefits most).
         if abs(x - theta_true) <= stop_tol:
             break
         z_user = user_beta * (theta_true - x)
