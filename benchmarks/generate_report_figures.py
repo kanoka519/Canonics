@@ -279,9 +279,9 @@ def make_fig4():
     # Exact verified Cycle 3 300-run Monte Carlo MAE_late results
     regimes = ["R1\nStable", "R2\nCross-HP", "R3\nDrift", "R4\nPoison", "R5\nConfirm", "R6\nMixed"]
     mae_c0 = [0.529, 0.400, 0.294, 0.380, 0.555, 0.514]
-    mae_c3 = [0.208, 0.229, 0.574, 0.229, 0.342, 0.223]
-    mae_c5p = [0.307, 0.251, 0.319, 0.306, 0.308, 0.315]
-    mae_c5w = [0.256, 0.233, 0.341, 0.266, 0.381, 0.253]
+    mae_c3 = [0.224, 0.218, 0.823, 0.228, 0.372, 0.227]
+    mae_c5p = [0.335, 0.251, 0.327, 0.311, 0.334, 0.327]
+    mae_c5w = [0.235, 0.227, 0.357, 0.249, 0.290, 0.221]
 
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(7.6, 3.2), gridspec_kw={"width_ratios": [1.25, 1.0]})
 

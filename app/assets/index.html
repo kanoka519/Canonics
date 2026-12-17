@@ -1944,13 +1944,14 @@
         }
         const entry = state.axisBayes[axis];
         const prevX = entry.x;
+        const heardX = (typeof entry.eqX === 'number') ? entry.eqX : prevX;
         const post = entry.post;
         const anchor = entry.anchor || BAYES_PRIOR;
         const nextPost = new Array(BAYES_GRID.length);
         let sum = 0;
         for (let i = 0; i < BAYES_GRID.length; i++) {
           const pMixed = (1 - BAYES_DRIFT) * post[i] + BAYES_DRIFT * anchor[i];
-          const z = BAYES_BETA * dir * (BAYES_GRID[i] - prevX);
+          const z = BAYES_BETA * dir * (BAYES_GRID[i] - heardX);
           const sig = 1 / (1 + Math.exp(-Math.max(-30, Math.min(30, z))));
           const like = (1 - BAYES_LAPSE) * sig + 0.5 * BAYES_LAPSE;
           const val = pMixed * like;
@@ -2029,8 +2030,9 @@
         const tauPrevEff = gammaEff * Math.max(0.0, tauOld - PP_TAU0);
         const innov = Math.max(-maxInnov, Math.min(maxInnov, obsUse - muOld));
         const obsClamped = muOld + innov;
-        const denom = PP_TAU0 + tauPrevEff + w;
-        const muNew = Math.max(-5.0, Math.min(5.0, (tauPrevEff * muOld + w * obsClamped) / denom));
+        const tauDisc = PP_TAU0 + tauPrevEff;
+        const denom = tauDisc + w;
+        const muNew = Math.max(-5.0, Math.min(5.0, (tauDisc * muOld + w * obsClamped) / denom));
         const tauNew = Math.min(PP_TAU_MAX, denom);
         return [Number(muNew.toFixed(4)), Number(tauNew.toFixed(5)), streak];
       }
@@ -2059,13 +2061,10 @@
           const postPrec = 1.0 / Math.max(postVar, 0.05);
           const deltaPrec = Math.max(0.0, postPrec - priorPrec);
 
+          if (deltaPrec <= 0.08) return; // Strict Zero-Information Invariance: no Fisher gain => no update
           const actualEnd = (typeof entry.eqX === 'number') ? entry.eqX : entry.x;
-          let likeMean = actualEnd;
-          let likePrec = 0.12 * Math.min(entry.clicks, 3);
-          if (deltaPrec > 0.08) {
-            likeMean = Math.max(-7.5, Math.min(7.5, (postMean * postPrec - priorMu * priorPrec) / deltaPrec));
-            likePrec = deltaPrec;
-          }
+          const likeMean = Math.max(-7.5, Math.min(7.5, (postMean * postPrec - priorMu * priorPrec) / deltaPrec));
+          const likePrec = deltaPrec;
           slot.axes[ax] = robustConjugateUpdateAxis(slot.axes[ax], actualEnd, entry.clicks, likeMean, likePrec, 1.0);
           entry.committed = true;
           updatedAxes += 1;
@@ -3066,7 +3065,7 @@
                 for (let j = 0; j < 10; j++) {
                   state.gains[j] = Number(Math.max(-12, Math.min(12, state.gains[j] + x0W * vecW[j])).toFixed(2));
                 }
-                if (state.axisBayes[ax]) state.axisBayes[ax].x = x0W;
+                if (state.axisBayes[ax]) { state.axisBayes[ax].x = x0W; state.axisBayes[ax].eqX = x0W; }
               }
             });
           }
@@ -5344,63 +5343,63 @@
           return Math.min(1, Math.max(0, prob));
         };
 
-        state.blindTest.trials += 1;
         const resEl = document.getElementById('blind-result');
 
         if (state.blindTest.mode === 'presets') {
+          const TARGET_EFF = 6; // Fixed horizon N=6 two-sided => exact Type I error = 2/64 = 3.125% <= 5%
+          const curEff = (state.blindTest.wins1 || 0) + (state.blindTest.wins2 || 0);
+          if (curEff >= TARGET_EFF) {
+            showToast('本組 6 輪固定盲測已完成，請按「重新開始」展開新一組測試');
+            return;
+          }
+          state.blindTest.trials += 1;
           const prevFirstSlot = state.blindTest.firstSlot;
           const n1 = String(state.blindTest.name1 || '預設 1').replace(/</g, '&lt;');
           const n2 = String(state.blindTest.name2 || '預設 2').replace(/</g, '&lt;');
-          let headlineHtml = '';
           if (pickedSlot === 'same') {
             state.blindTest.sameCount += 1;
-            headlineHtml = `<span class="text-rose-300 font-semibold">第 ${state.blindTest.trials} 輪結果：覺得兩者差不多（剛剛 ${prevFirstSlot} 為「${n1}」）。</span>`;
+          } else if (pickedSlot === prevFirstSlot) {
+            state.blindTest.wins1 = (state.blindTest.wins1 || 0) + 1;
           } else {
-            const pickedFirst = pickedSlot === prevFirstSlot;
-            if (pickedFirst) {
-              state.blindTest.wins1 = (state.blindTest.wins1 || 0) + 1;
-              headlineHtml = `<span class="text-emerald-300 font-semibold">第 ${state.blindTest.trials} 輪揭曉：你選中了「${n1}」（剛剛選項 ${pickedSlot}）！</span>`;
-            } else {
-              state.blindTest.wins2 = (state.blindTest.wins2 || 0) + 1;
-              headlineHtml = `<span class="text-sky-300 font-semibold">第 ${state.blindTest.trials} 輪揭曉：你選中了「${n2}」（剛剛選項 ${pickedSlot}）！</span>`;
-            }
+            state.blindTest.wins2 = (state.blindTest.wins2 || 0) + 1;
           }
 
           const w1 = state.blindTest.wins1 || 0;
           const w2 = state.blindTest.wins2 || 0;
           const nEff = w1 + w2;
-          let sigBadge = '';
-          let leaderId = null;
-          let loserId = null;
-          let leaderName = '';
+
+          if (nEff < TARGET_EFF) {
+            state.blindTest.firstSlot = randomBool() ? 'A' : 'B';
+            state.blindTest.selectedSlot = 'A';
+            state.blindTest.revealed = false;
+            resEl.classList.remove('hidden');
+            resEl.innerHTML = `<span class="text-sky-300 font-semibold">已盲錄第 ${state.blindTest.trials} 輪選擇（有效進度 ${nEff}/${TARGET_EFF} 輪）。</span><div class="mt-1 text-[11px] text-zinc-400">為避免破盲與偷看膨脹偽陽性率，將於滿 ${TARGET_EFF} 輪有效對比後統一揭曉。已重新隨機分配下一輪 A / B。</div>`;
+            updateBlindButtons();
+            applyAudioParameters();
+            renderTelemetry();
+            drawPlot();
+            showToast(`已盲錄第 ${state.blindTest.trials} 輪（${nEff}/${TARGET_EFF}）`);
+            return;
+          }
+
+          // Fixed horizon reached: single final unblinding & exact two-sided Binomial test
+          let leaderId = null, loserId = null, leaderName = '';
           if (w1 > w2) { leaderId = state.blindTest.id1; loserId = state.blindTest.id2; leaderName = n1; }
           else if (w2 > w1) { leaderId = state.blindTest.id2; loserId = state.blindTest.id1; leaderName = n2; }
-
-          const escN1 = escapeHtml(n1);
-          const escN2 = escapeHtml(n2);
-          const escLeader = escapeHtml(leaderName);
-          if (nEff >= 1) {
-            const pTwo = Math.min(1, 2 * calcBinomTail(Math.max(w1, w2), nEff));
-            if (nEff >= 6 && pTwo < 0.05 && leaderName) {
-              sigBadge = ` · 統計顯著（雙尾 p = ${pTwo.toFixed(3)} < 0.05，確認偏愛「${escLeader}」）`;
-            } else if (nEff >= 6) {
-              sigBadge = ` · 尚未達顯著（雙尾 p = ${pTwo.toFixed(3)}）`;
-            } else {
-              sigBadge = ` · 有效對比 ${nEff}/6 輪（滿 6 輪啟用雙尾顯著性檢定）`;
-            }
-          }
-          const statsLine = `累積 ${state.blindTest.trials} 輪：「${escN1}」${w1} 勝 · 「${escN2}」${w2} 勝 · 差不多 ${state.blindTest.sameCount} 次${sigBadge}。`;
-          const isStatSig = (nEff >= 6 && Math.min(1, 2 * calcBinomTail(Math.max(w1, w2), nEff)) < 0.05 && !!leaderName);
+          const escN1 = escapeHtml(n1), escN2 = escapeHtml(n2), escLeader = escapeHtml(leaderName);
+          const pTwo = Math.min(1, 2 * calcBinomTail(Math.max(w1, w2), nEff));
+          const isStatSig = (pTwo < 0.05 && !!leaderName);
+          const sigBadge = isStatSig
+            ? ` · 統計顯著（固定 6 輪雙尾 p = ${pTwo.toFixed(4)} < 0.05，確認偏愛「${escLeader}」）`
+            : ` · 未達統計顯著（固定 6 輪雙尾 p = ${pTwo.toFixed(4)}）`;
+          const statsLine = `盲測揭曉（共 ${state.blindTest.trials} 輪，有效 ${nEff} 輪）：「${escN1}」${w1} 勝 · 「${escN2}」${w2} 勝 · 差不多 ${state.blindTest.sameCount} 次${sigBadge}。`;
           const applyBtnHtml = leaderId && leaderId !== '__current__'
-            ? `<div class="mt-2"><button id="btn-blind-apply-winner" type="button" data-winner-id="${escapeHtml(leaderId)}" data-loser-id="${escapeHtml(loserId || '')}" data-stat-sig="${isStatSig ? '1' : '0'}" class="rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 px-2.5 py-1 text-[11px] font-semibold text-emerald-200 transition">直接套用領先預設：${escLeader}</button></div>`
+            ? `<div class="mt-2"><button id="btn-blind-apply-winner" type="button" data-winner-id="${escapeHtml(leaderId)}" data-loser-id="${escapeHtml(loserId || '')}" data-stat-sig="${isStatSig ? '1' : '0'}" class="rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 px-2.5 py-1 text-[11px] font-semibold text-emerald-200 transition">套用勝出預設：${escLeader}</button></div>`
             : '';
 
-          state.blindTest.firstSlot = randomBool() ? 'A' : 'B';
-          state.blindTest.selectedSlot = 'A';
-          state.blindTest.revealed = false;
-
+          state.blindTest.revealed = true;
           resEl.classList.remove('hidden');
-          resEl.innerHTML = `${headlineHtml}<div class="mt-1 text-[11px] text-zinc-400">${statsLine} <span class="text-rose-300 font-medium">已重新隨機分配下一輪 A / B。</span></div>${applyBtnHtml}`;
+          resEl.innerHTML = `<span class="text-emerald-300 font-semibold">固定 ${TARGET_EFF} 輪雙預設盲測完成！</span><div class="mt-1 text-[11px] text-zinc-300">${statsLine}</div>${applyBtnHtml}`;
 
           const applyWinnerBtn = document.getElementById('btn-blind-apply-winner');
           if (applyWinnerBtn) {
@@ -5430,62 +5429,59 @@
               }
             });
           }
-
           updateBlindButtons();
           applyAudioParameters();
           renderTelemetry();
           drawPlot();
-          showToast(`第 ${state.blindTest.trials} 輪已紀錄，並重新隨機分配下一輪 A / B`);
           return;
         }
 
+        // EQ vs Bypass mode: fixed horizon N=5 one-sided => exact Type I error = 1/32 = 3.125% <= 5%
+        const TARGET_EFF_EQ = 5;
+        const curBypassWins = state.blindTest.trials - state.blindTest.eqWins - state.blindTest.sameCount;
+        if (state.blindTest.eqWins + curBypassWins >= TARGET_EFF_EQ) {
+          showToast('本組 5 輪固定盲測已完成，請按「重新開始」展開新一組測試');
+          return;
+        }
+        state.blindTest.trials += 1;
         const prevBypassSlot = state.blindTest.bypassSlot;
-        const eqSlot = prevBypassSlot === 'A' ? 'B' : 'A';
-        let headlineHtml = '';
         if (pickedSlot === 'same') {
           state.blindTest.sameCount += 1;
-          const isFlat = state.gains.every((g) => Math.abs(g) < 0.05);
-          headlineHtml = isFlat
-            ? `<span class="text-rose-300 font-semibold">第 ${state.blindTest.trials} 輪揭曉：目前「當前 EQ」與原聲幾乎相同（剛剛選項 ${eqSlot} 為 EQ）。</span>請先點選風格大類或感覺回饋後再測試。`
-            : `<span class="text-rose-300 font-semibold">第 ${state.blindTest.trials} 輪結果：你覺得聽不出分別（剛剛選項 ${eqSlot} 為當前 EQ）。</span>代表目前幅度偏細微，可按「加大差異 (+50%)」或繼續下一輪驗證。`;
-        } else {
-          const pickedEq = pickedSlot !== prevBypassSlot;
-          if (pickedEq) {
-            state.blindTest.eqWins += 1;
-            headlineHtml = `<span class="text-emerald-300 font-semibold">第 ${state.blindTest.trials} 輪揭曉：你選中了「當前自訂 EQ」（剛剛選項 ${pickedSlot}）！</span>`;
-          } else {
-            headlineHtml = `<span class="text-amber-300 font-semibold">第 ${state.blindTest.trials} 輪揭曉：你選中了「原聲 Bypass」（剛剛選項 ${pickedSlot}）！</span>`;
-          }
+        } else if (pickedSlot !== prevBypassSlot) {
+          state.blindTest.eqWins += 1;
         }
 
         const bypassWins = state.blindTest.trials - state.blindTest.eqWins - state.blindTest.sameCount;
         const nEff = state.blindTest.eqWins + bypassWins;
-        let sigBadge = '';
-        if (nEff >= 1) {
-          const pVal = calcBinomTail(state.blindTest.eqWins, nEff);
-          if (nEff >= 5 && pVal < 0.05) {
-            sigBadge = ` · 統計顯著（p = ${pVal.toFixed(3)} < 0.05，確認 EQ 勝出）`;
-          } else if (nEff >= 5) {
-            sigBadge = ` · 尚未達顯著（p = ${pVal.toFixed(3)}）`;
-          } else {
-            sigBadge = ` · 有效對比 ${nEff}/5 輪（滿 5 輪啟用顯著性檢定）`;
-          }
+
+        if (nEff < TARGET_EFF_EQ) {
+          state.blindTest.bypassSlot = randomBool() ? 'A' : 'B';
+          state.blindTest.selectedSlot = 'A';
+          state.blindTest.revealed = false;
+          resEl.classList.remove('hidden');
+          resEl.innerHTML = `<span class="text-sky-300 font-semibold">已盲錄第 ${state.blindTest.trials} 輪選擇（有效進度 ${nEff}/${TARGET_EFF_EQ} 輪）。</span><div class="mt-1 text-[11px] text-zinc-400">為維持嚴格盲測與 α = 0.05 檢定力，將於滿 ${TARGET_EFF_EQ} 輪有效對比後統一揭曉。已重新隨機分配 A / B。</div>`;
+          updateBlindButtons();
+          applyAudioParameters();
+          renderTelemetry();
+          drawPlot();
+          showToast(`已盲錄第 ${state.blindTest.trials} 輪（${nEff}/${TARGET_EFF_EQ}）`);
+          return;
         }
-        const statsLine = `累積 ${state.blindTest.trials} 輪：選中 EQ ${state.blindTest.eqWins} 次 · 選中原聲 ${bypassWins} 次 · 聽不出分別 ${state.blindTest.sameCount} 次${sigBadge}。`;
 
-        // Immediately re-randomize A/B for the next round (keeping curve hidden)
-        state.blindTest.bypassSlot = randomBool() ? 'A' : 'B';
-        state.blindTest.selectedSlot = 'A';
-        state.blindTest.revealed = false;
+        const pVal = calcBinomTail(state.blindTest.eqWins, nEff);
+        const sigBadge = (pVal < 0.05)
+          ? ` · 統計顯著（固定 5 輪單尾 p = ${pVal.toFixed(4)} < 0.05，確認 EQ 勝出）`
+          : ` · 未達統計顯著（固定 5 輪單尾 p = ${pVal.toFixed(4)}）`;
+        const statsLine = `盲測揭曉（共 ${state.blindTest.trials} 輪，有效 ${nEff} 輪）：選中 EQ ${state.blindTest.eqWins} 次 · 選中原聲 ${bypassWins} 次 · 聽不出分別 ${state.blindTest.sameCount} 次${sigBadge}。`;
 
+        state.blindTest.revealed = true;
         resEl.classList.remove('hidden');
-        resEl.innerHTML = `${headlineHtml}<div class="mt-1 text-[11px] text-zinc-400">${statsLine} <span class="text-rose-300 font-medium">已自動重新隨機分配下一輪 A / B，直接切換試聽即可繼續！</span></div>`;
+        resEl.innerHTML = `<span class="text-emerald-300 font-semibold">固定 ${TARGET_EFF_EQ} 輪 EQ 對比原聲盲測完成！</span><div class="mt-1 text-[11px] text-zinc-300">${statsLine}</div>`;
 
         updateBlindButtons();
         applyAudioParameters();
         renderTelemetry();
         drawPlot();
-        showToast(`第 ${state.blindTest.trials} 輪已紀錄，並重新隨機分配下一輪 A / B`);
       }
 
       document.getElementById('btn-pick-a').addEventListener('click', () => revealBlindChoice('A'));

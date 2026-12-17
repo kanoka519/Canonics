@@ -183,8 +183,9 @@ class PriorLearnerV3:
         tau_prev_eff = gamma_eff * max(0.0, tau_old - tau_0)
         innov = float(np.clip(obs_use - mu_old, -max_innov, max_innov))
         obs_clamped = mu_old + innov
-        denom = tau_0 + tau_prev_eff + w
-        mu_new = (tau_prev_eff * mu_old + w * obs_clamped) / denom
+        tau_disc = tau_0 + tau_prev_eff
+        denom = tau_disc + w
+        mu_new = (tau_disc * mu_old + w * obs_clamped) / denom
         tau_new = min(tau_max, denom)
 
         return [float(np.clip(mu_new, -5.0, 5.0)), tau_new, streak]
