@@ -2,7 +2,7 @@
 
 **Psychoacoustic Headphone Equalization, Equal-Loudness Bayesian Psychophysics, and Resilient Empirical Bayes Preference Learning**
 
-[![Version](https://img.shields.io/badge/Version-v2.5.3-blue.svg)](app/AndroidManifest.xml)
+[![Version](https://img.shields.io/badge/Version-v2.5.4-blue.svg)](app/AndroidManifest.xml)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 [![Android API](https://img.shields.io/badge/Android-API%2036%20(Min%2024)-brightgreen.svg)](app/AndroidManifest.xml)
 [![Paper](https://img.shields.io/badge/Monograph-20%20Pages%20PDF-navy.svg)](paper/Core_Algorithms_and_Intelligent_Audio_Personalization_Report.pdf)
