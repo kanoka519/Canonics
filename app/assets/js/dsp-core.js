@@ -273,9 +273,10 @@ const A_WEIGHT_SUM = K_WEIGHT_SUM;
 // 2. DSP MATH ENGINE (Audio EQ Cookbook Biquad Cascade)
 // =========================================================================
 function biquadPeakingDb(freq, f0, gainDb, Q = Q_OCTAVE, fs = getActiveSampleRate()) {
-  if (Math.abs(gainDb) < 1e-6) return 0;
+  if (!Number.isFinite(gainDb) || Math.abs(gainDb) < 1e-6) return 0;
+  const safeFs = (Number.isFinite(fs) && fs > 0) ? fs : SAMPLE_RATE;
   const A = Math.pow(10, gainDb / 40);
-  const w0 = (2 * Math.PI * f0) / fs;
+  const w0 = (2 * Math.PI * f0) / safeFs;
   const cosW0 = Math.cos(w0);
   const alpha = Math.sin(w0) / (2 * Q);
 
@@ -286,7 +287,7 @@ function biquadPeakingDb(freq, f0, gainDb, Q = Q_OCTAVE, fs = getActiveSampleRat
   const a1 = -2 * cosW0;
   const a2 = 1 - alpha / A;
 
-  const w = (2 * Math.PI * freq) / fs;
+  const w = (2 * Math.PI * freq) / safeFs;
   const c1 = Math.cos(-w), s1 = Math.sin(-w);
   const c2 = Math.cos(-2 * w), s2 = Math.sin(-2 * w);
 

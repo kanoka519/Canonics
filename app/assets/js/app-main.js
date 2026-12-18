@@ -1988,7 +1988,7 @@ function populateBlindPresetSelectors(preserveSelection) {
   ];
   const buildHtml = (selectedId) => options.map((o) => {
     const safeLabel = String(o.label).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-    return `<option value="${o.id}" ${o.id === selectedId ? 'selected' : ''}>${safeLabel}</option>`;
+    return `<option value="${escapeHtml(o.id)}" ${o.id === selectedId ? 'selected' : ''}>${safeLabel}</option>`;
   }).join('');
 
   let def1 = prev1 && options.some((o) => o.id === prev1) ? prev1 : (list.length >= 2 ? list[0].id : '__current__');

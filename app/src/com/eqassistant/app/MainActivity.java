@@ -182,7 +182,11 @@ public class MainActivity extends Activity {
         webView.loadUrl("file:///android_asset/index.html");
 
         // Restore previously selected music folder via managed scanner if playlist is empty
-        if (MusicPlayerService.playlist.isEmpty()) {
+        boolean playlistEmpty;
+        synchronized (MusicPlayerService.playlist) {
+            playlistEmpty = MusicPlayerService.playlist.isEmpty();
+        }
+        if (playlistEmpty) {
             SharedPreferences sp = getSharedPreferences(PLAYER_PREFS, MODE_PRIVATE);
             final String savedTree = sp.getString(KEY_FOLDER_URI, "");
             if (savedTree != null && !savedTree.isEmpty()) {
@@ -474,13 +478,14 @@ public class MainActivity extends Activity {
     }
 
     private void handleBackAction() {
+        if (isFinishing() || isDestroyed()) return;
         if (webView != null) {
             webView.evaluateJavascript(
                 "(function(){ return typeof window.__eqHandleAndroidBack === 'function' ? window.__eqHandleAndroidBack() : false; })()",
                 new ValueCallback<String>() {
                     @Override
                     public void onReceiveValue(String value) {
-                        if ("true".equals(value)) return;
+                        if (isFinishing() || isDestroyed() || "true".equals(value)) return;
                         long now = System.currentTimeMillis();
                         if (now - lastBackPressMs < 1800) {
                             finish();

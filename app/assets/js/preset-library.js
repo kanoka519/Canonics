@@ -56,7 +56,7 @@ function loadSavedPresetsFromStorage() {
       if (!g) return null;
       const hp = (item.hpType && HP_COMPENSATION[item.hpType]) ? item.hpType : 'none';
       return {
-        id: typeof item.id === 'string' && item.id ? item.id : ('preset_' + Date.now() + '_' + idx),
+        id: (typeof item.id === 'string' && item.id.replace(/[<>&"'`]/g, '').trim()) ? item.id.replace(/[<>&"'`]/g, '').trim() : ('preset_' + Date.now() + '_' + idx),
         name: sanitizePresetName(item.name, '預設 ' + (idx + 1)),
         hpType: hp,
         gains: g,

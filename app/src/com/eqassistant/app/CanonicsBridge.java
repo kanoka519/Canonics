@@ -83,7 +83,7 @@ final class CanonicsBridge {
     }
 
     private String prefsNameForStoreKey(String key) {
-        return isEqPresetsPrefKey(key) ? PRESETS_PREFS : host.PLAYER_PREFS;
+        return isEqPresetsPrefKey(key) ? PRESETS_PREFS : MainActivity.PLAYER_PREFS;
     }
 
     private static String defaultForStoreKey(String key) {
@@ -134,7 +134,7 @@ final class CanonicsBridge {
                 .getString(key, defVal);
             // Auto-migrate any data saved to PLAYER_PREFS during v2.4.10 / v2.5.0 if PRESETS_PREFS is empty
             if (isEqPresetsPrefKey(key) && (raw == null || raw.isEmpty() || "[]".equals(raw.trim()))) {
-                String migrated = host.getSharedPreferences(host.PLAYER_PREFS, Context.MODE_PRIVATE)
+                String migrated = host.getSharedPreferences(MainActivity.PLAYER_PREFS, Context.MODE_PRIVATE)
                     .getString(key, "");
                 if (migrated != null && !migrated.isEmpty() && !"[]".equals(migrated.trim())) {
                     host.getSharedPreferences(PRESETS_PREFS, Context.MODE_PRIVATE)
@@ -157,7 +157,7 @@ final class CanonicsBridge {
 
     @JavascriptInterface
     public String getGlobalEqStatus() {
-        String err = host.jsonEscape(GlobalEqService.lastError);
+        String err = MainActivity.jsonEscape(GlobalEqService.lastError);
         return "{\"running\":" + GlobalEqService.isRunning
             + ",\"mode\":\"" + GlobalEqService.currentMode + "\""
             + ",\"sessions\":" + GlobalEqService.activeSessionCount
@@ -168,7 +168,7 @@ final class CanonicsBridge {
     @JavascriptInterface
     public boolean applyGlobalEq(final String gainsCsv, final float preampDb, final String mode) {
         if (Build.VERSION.SDK_INT < 28) return false;
-        final float[] gains = host.parseGainsCsv(gainsCsv);
+        final float[] gains = MainActivity.parseGainsCsv(gainsCsv);
         if (gains == null) return false;
 
         host.runOnUiThread(new Runnable() {
@@ -180,14 +180,14 @@ final class CanonicsBridge {
                         .edit()
                         .putBoolean("last_global_eq_enabled", true)
                         .putString("last_global_eq_csv", gainsCsv != null ? gainsCsv : "")
-                        .putFloat("last_global_eq_preamp", host.sanitizePreamp(preampDb))
+                        .putFloat("last_global_eq_preamp", MainActivity.sanitizePreamp(preampDb))
                         .putString("last_global_eq_mode", "session".equals(mode) ? "session" : "global")
                         .apply();
                 } catch (Exception ignored) {}
                 Intent intent = new Intent(host, GlobalEqService.class);
                 intent.setAction(GlobalEqService.ACTION_START_OR_UPDATE);
                 intent.putExtra(GlobalEqService.EXTRA_GAINS, gains);
-                intent.putExtra(GlobalEqService.EXTRA_PREAMP, host.sanitizePreamp(preampDb));
+                intent.putExtra(GlobalEqService.EXTRA_PREAMP, MainActivity.sanitizePreamp(preampDb));
                 intent.putExtra(GlobalEqService.EXTRA_MODE, "session".equals(mode) ? "session" : "global");
                 try {
                     if (Build.VERSION.SDK_INT >= 26) host.startForegroundService(intent);
@@ -252,7 +252,7 @@ final class CanonicsBridge {
                 Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
                 intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
                 try {
-                    host.startActivityForResult(intent, host.REQ_PICK_MUSIC_FOLDER);
+                    host.startActivityForResult(intent, MainActivity.REQ_PICK_MUSIC_FOLDER);
                 } catch (Exception e) {
                     Toast.makeText(host, "無法開啟資料夾選取器", Toast.LENGTH_SHORT).show();
                 }
@@ -272,7 +272,7 @@ final class CanonicsBridge {
                 intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
                 intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
                 try {
-                    host.startActivityForResult(intent, host.REQ_PICK_MUSIC_FILES);
+                    host.startActivityForResult(intent, MainActivity.REQ_PICK_MUSIC_FILES);
                 } catch (Exception e) {
                     Toast.makeText(host, "無法開啟音檔選取器", Toast.LENGTH_SHORT).show();
                 }
@@ -288,10 +288,10 @@ final class CanonicsBridge {
                 if (i > 0) sb.append(',');
                 MusicPlayerService.TrackItem t = MusicPlayerService.playlist.get(i);
                 sb.append("{\"index\":").append(i)
-                  .append(",\"uri\":\"").append(host.jsonEscape(t.uriString)).append('"')
-                  .append(",\"name\":\"").append(host.jsonEscape(t.name)).append('"')
-                  .append(",\"ext\":\"").append(host.jsonEscape(t.ext)).append('"')
-                  .append(",\"folder\":\"").append(host.jsonEscape(t.folder)).append('"')
+                  .append(",\"uri\":\"").append(MainActivity.jsonEscape(t.uriString)).append('"')
+                  .append(",\"name\":\"").append(MainActivity.jsonEscape(t.name)).append('"')
+                  .append(",\"ext\":\"").append(MainActivity.jsonEscape(t.ext)).append('"')
+                  .append(",\"folder\":\"").append(MainActivity.jsonEscape(t.folder)).append('"')
                   .append(",\"size\":").append(t.size)
                   .append(",\"lastModified\":").append(t.lastModified).append('}');
             }
@@ -322,20 +322,20 @@ final class CanonicsBridge {
         return "{\"playing\":" + MusicPlayerService.isPlaying
             + ",\"prepared\":" + MusicPlayerService.isPrepared
             + ",\"index\":" + MusicPlayerService.currentIndex
-            + ",\"uri\":\"" + host.jsonEscape(MusicPlayerService.currentUri) + "\""
+            + ",\"uri\":\"" + MainActivity.jsonEscape(MusicPlayerService.currentUri) + "\""
             + ",\"count\":" + count
             + ",\"queueLen\":" + qLen
             + ",\"queuePos\":" + MusicPlayerService.queuePosition
-            + ",\"title\":\"" + host.jsonEscape(MusicPlayerService.currentTitle) + "\""
-            + ",\"artist\":\"" + host.jsonEscape(MusicPlayerService.currentArtist) + "\""
-            + ",\"album\":\"" + host.jsonEscape(MusicPlayerService.currentAlbum) + "\""
-            + ",\"format\":\"" + host.jsonEscape(MusicPlayerService.currentFormat) + "\""
-            + ",\"art\":\"" + host.jsonEscape(MusicPlayerService.currentArtDataUri) + "\""
+            + ",\"title\":\"" + MainActivity.jsonEscape(MusicPlayerService.currentTitle) + "\""
+            + ",\"artist\":\"" + MainActivity.jsonEscape(MusicPlayerService.currentArtist) + "\""
+            + ",\"album\":\"" + MainActivity.jsonEscape(MusicPlayerService.currentAlbum) + "\""
+            + ",\"format\":\"" + MainActivity.jsonEscape(MusicPlayerService.currentFormat) + "\""
+            + ",\"art\":\"" + MainActivity.jsonEscape(MusicPlayerService.currentArtDataUri) + "\""
             + ",\"durationMs\":" + MusicPlayerService.durationMs
             + ",\"positionMs\":" + MusicPlayerService.getLivePositionMs()
             + ",\"playMode\":\"" + MusicPlayerService.playMode + "\""
             + ",\"eqEnabled\":" + MusicPlayerService.eqEnabled
-            + ",\"error\":\"" + host.jsonEscape(MusicPlayerService.lastError) + "\"}";
+            + ",\"error\":\"" + MainActivity.jsonEscape(MusicPlayerService.lastError) + "\"}";
     }
 
     @JavascriptInterface
@@ -430,13 +430,13 @@ final class CanonicsBridge {
         final String validMode = ("one".equals(mode) || "shuffle".equals(mode)) ? mode : "order";
         MusicPlayerService.playMode = validMode;
         try {
-            host.getSharedPreferences(host.PLAYER_PREFS, Context.MODE_PRIVATE)
-                .edit().putString(host.KEY_PLAY_MODE, validMode).apply();
+            host.getSharedPreferences(MainActivity.PLAYER_PREFS, Context.MODE_PRIVATE)
+                .edit().putString(MainActivity.KEY_PLAY_MODE, validMode).apply();
         } catch (Exception ignored) {}
         host.runOnUiThread(new Runnable() {
             @Override
             public void run() {
-                host.notifyPlayerStateChanged();
+                MainActivity.notifyPlayerStateChanged();
                 Intent i = new Intent(host, MusicPlayerService.class);
                 i.setAction(MusicPlayerService.ACTION_SET_MODE);
                 i.putExtra(MusicPlayerService.EXTRA_PLAY_MODE, validMode);
@@ -447,10 +447,10 @@ final class CanonicsBridge {
 
     @JavascriptInterface
     public void playerUpdateEq(final String gainsCsv, final float preampDb, final boolean eqEnabled) {
-        final float[] gains = host.parseGainsCsv(gainsCsv);
+        final float[] gains = MainActivity.parseGainsCsv(gainsCsv);
         if (gains == null) return;
         System.arraycopy(gains, 0, MusicPlayerService.sharedGains, 0, 10);
-        float safePreamp = (Float.isNaN(preampDb) || Float.isInfinite(preampDb)) ? 0.0f : Math.max(-24.0f, Math.min(6.0f, preampDb));
+        final float safePreamp = MainActivity.sanitizePreamp(preampDb);
         MusicPlayerService.sharedPreamp = safePreamp;
         MusicPlayerService.eqEnabled = eqEnabled;
         if (!MusicPlayerService.isPrepared) return;
@@ -460,7 +460,7 @@ final class CanonicsBridge {
                 Intent i = new Intent(host, MusicPlayerService.class);
                 i.setAction(MusicPlayerService.ACTION_UPDATE_EQ);
                 i.putExtra(MusicPlayerService.EXTRA_GAINS, gains);
-                i.putExtra(MusicPlayerService.EXTRA_PREAMP, preampDb);
+                i.putExtra(MusicPlayerService.EXTRA_PREAMP, safePreamp);
                 i.putExtra(MusicPlayerService.EXTRA_EQ_ENABLED, eqEnabled);
                 host.startPlayerServiceCompat(i, false);
             }
@@ -517,8 +517,8 @@ final class CanonicsBridge {
     @JavascriptInterface
     public boolean saveCustomAlbumsJson(final String json) {
         try {
-            host.getSharedPreferences(host.PLAYER_PREFS, Context.MODE_PRIVATE)
-                .edit().putString(host.KEY_CUSTOM_ALBUMS, json != null ? json : "[]").apply();
+            host.getSharedPreferences(MainActivity.PLAYER_PREFS, Context.MODE_PRIVATE)
+                .edit().putString(MainActivity.KEY_CUSTOM_ALBUMS, json != null ? json : "[]").apply();
             return true;
         } catch (Exception e) { return false; }
     }
@@ -526,16 +526,16 @@ final class CanonicsBridge {
     @JavascriptInterface
     public String loadCustomAlbumsJson() {
         try {
-            return host.getSharedPreferences(host.PLAYER_PREFS, Context.MODE_PRIVATE)
-                .getString(host.KEY_CUSTOM_ALBUMS, "");
+            return host.getSharedPreferences(MainActivity.PLAYER_PREFS, Context.MODE_PRIVATE)
+                .getString(MainActivity.KEY_CUSTOM_ALBUMS, "");
         } catch (Exception e) { return ""; }
     }
 
     @JavascriptInterface
     public boolean saveFavoritesJson(final String json) {
         try {
-            host.getSharedPreferences(host.PLAYER_PREFS, Context.MODE_PRIVATE)
-                .edit().putString(host.KEY_FAVORITES, json != null ? json : "[]").apply();
+            host.getSharedPreferences(MainActivity.PLAYER_PREFS, Context.MODE_PRIVATE)
+                .edit().putString(MainActivity.KEY_FAVORITES, json != null ? json : "[]").apply();
             return true;
         } catch (Exception e) { return false; }
     }
@@ -543,8 +543,8 @@ final class CanonicsBridge {
     @JavascriptInterface
     public String loadFavoritesJson() {
         try {
-            return host.getSharedPreferences(host.PLAYER_PREFS, Context.MODE_PRIVATE)
-                .getString(host.KEY_FAVORITES, "");
+            return host.getSharedPreferences(MainActivity.PLAYER_PREFS, Context.MODE_PRIVATE)
+                .getString(MainActivity.KEY_FAVORITES, "");
         } catch (Exception e) { return ""; }
     }
 
@@ -554,8 +554,8 @@ final class CanonicsBridge {
         final String valid = ("name_desc".equals(mode) || "recent".equals(mode)
             || "folder".equals(mode) || "size_desc".equals(mode)) ? mode : "name_asc";
         try {
-            host.getSharedPreferences(host.PLAYER_PREFS, Context.MODE_PRIVATE)
-                .edit().putString(host.KEY_SORT_MODE, valid).apply();
+            host.getSharedPreferences(MainActivity.PLAYER_PREFS, Context.MODE_PRIVATE)
+                .edit().putString(MainActivity.KEY_SORT_MODE, valid).apply();
             return true;
         } catch (Exception e) { return false; }
     }
@@ -563,8 +563,8 @@ final class CanonicsBridge {
     @JavascriptInterface
     public String loadSortMode() {
         try {
-            String m = host.getSharedPreferences(host.PLAYER_PREFS, Context.MODE_PRIVATE)
-                .getString(host.KEY_SORT_MODE, "name_asc");
+            String m = host.getSharedPreferences(MainActivity.PLAYER_PREFS, Context.MODE_PRIVATE)
+                .getString(MainActivity.KEY_SORT_MODE, "name_asc");
             if ("name_desc".equals(m) || "recent".equals(m)
                 || "folder".equals(m) || "size_desc".equals(m)) {
                 return m;
@@ -581,8 +581,8 @@ final class CanonicsBridge {
     @JavascriptInterface
     public boolean setScanFilterEnabled(final boolean enabled) {
         try {
-            host.getSharedPreferences(host.PLAYER_PREFS, Context.MODE_PRIVATE)
-                .edit().putBoolean(host.KEY_SCAN_FILTER_ENABLED, enabled).apply();
+            host.getSharedPreferences(MainActivity.PLAYER_PREFS, Context.MODE_PRIVATE)
+                .edit().putBoolean(MainActivity.KEY_SCAN_FILTER_ENABLED, enabled).apply();
             return true;
         } catch (Exception e) { return false; }
     }
@@ -590,8 +590,8 @@ final class CanonicsBridge {
     @JavascriptInterface
     public boolean playerRescanSavedFolder() {
         try {
-            final String savedTree = host.getSharedPreferences(host.PLAYER_PREFS, Context.MODE_PRIVATE)
-                .getString(host.KEY_FOLDER_URI, "");
+            final String savedTree = host.getSharedPreferences(MainActivity.PLAYER_PREFS, Context.MODE_PRIVATE)
+                .getString(MainActivity.KEY_FOLDER_URI, "");
             if (savedTree == null || savedTree.isEmpty()) {
                 return false;
             }
@@ -648,7 +648,7 @@ final class CanonicsBridge {
                 intent.setType(host.pendingExportName.endsWith(".json") ? "application/json" : "text/plain");
                 intent.putExtra(Intent.EXTRA_TITLE, host.pendingExportName);
                 try {
-                    host.startActivityForResult(intent, host.REQ_SAVE_EXPORT);
+                    host.startActivityForResult(intent, MainActivity.REQ_SAVE_EXPORT);
                 } catch (Exception e) {
                     host.pendingExportContent = null;
                     Toast.makeText(host, "無法開啟儲存對話框", Toast.LENGTH_SHORT).show();

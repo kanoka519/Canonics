@@ -709,7 +709,7 @@ window.refreshLocalPlayerUI = function () {
 
 // Live progress ticker while playing on Step 4
 localPlayerTimer = setInterval(() => {
-  if (state.step !== 4 || localPlayerSeeking) return;
+  if (document.hidden || state.step !== 4 || localPlayerSeeking) return;
   if (!Bridge.has('getPlayerState')) return;
   try {
     const st = Bridge.player.getState();

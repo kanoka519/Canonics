@@ -136,7 +136,8 @@ public class GlobalEqService extends Service {
         try {
             SharedPreferences sp = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
             if (!sp.getBoolean("active", false)) return false;
-            currentPreamp = Math.max(-18.0f, Math.min(0.0f, sp.getFloat("preamp", -0.5f)));
+            float savedPre = sp.getFloat("preamp", -0.5f);
+            currentPreamp = (Float.isNaN(savedPre) || Float.isInfinite(savedPre)) ? -0.5f : Math.max(-18.0f, Math.min(0.0f, savedPre));
             String m = sp.getString("mode", "global");
             currentMode = "session".equals(m) ? "session" : "global";
             String csv = sp.getString("gains", "");
@@ -144,7 +145,8 @@ public class GlobalEqService extends Service {
                 String[] parts = csv.split(",");
                 if (parts.length == 10) {
                     for (int i = 0; i < 10; i++) {
-                        currentGains[i] = Float.parseFloat(parts[i].trim());
+                        float v = Float.parseFloat(parts[i].trim());
+                        currentGains[i] = (Float.isNaN(v) || Float.isInfinite(v)) ? 0.0f : Math.max(-12.0f, Math.min(12.0f, v));
                     }
                 }
             }
@@ -272,7 +274,8 @@ public class GlobalEqService extends Service {
 
         DynamicsProcessing.Eq eq = new DynamicsProcessing.Eq(true, true, 10);
         for (int i = 0; i < 10; i++) {
-            float g = Math.max(-12.0f, Math.min(12.0f, currentGains[i]));
+            float rawG = currentGains[i];
+            float g = (Float.isNaN(rawG) || Float.isInfinite(rawG)) ? 0.0f : Math.max(-12.0f, Math.min(12.0f, rawG));
             DynamicsProcessing.EqBand band = new DynamicsProcessing.EqBand(true, BAND_UPPER_CUTOFFS[i], g);
             eq.setBand(i, band);
         }

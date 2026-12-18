@@ -23,7 +23,9 @@ import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import android.os.PowerManager;
 import android.util.Base64;
 
@@ -32,6 +34,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Random;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.atomic.AtomicLong;
 
 public class MusicPlayerService extends Service {
     public static final String ACTION_PLAY_INDEX = "com.eqassistant.app.PLAYER_PLAY_INDEX";
@@ -106,16 +112,25 @@ public class MusicPlayerService extends Service {
     public static volatile float[] sharedGains = new float[10];
     public static volatile float sharedPreamp = -0.5f;
 
-    private static MusicPlayerService activeService = null;
+    private static volatile MusicPlayerService activeService = null;
+    private static final ExecutorService metadataExecutor = Executors.newSingleThreadExecutor(new ThreadFactory() {
+        @Override
+        public Thread newThread(Runnable r) {
+            Thread t = new Thread(r, "Canonics-Meta-Worker");
+            t.setDaemon(true);
+            return t;
+        }
+    });
 
-    private MediaPlayer mediaPlayer = null;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private volatile MediaPlayer mediaPlayer = null;
     private DynamicsProcessing playerEq = null;
     private MediaSession mediaSession = null;
     private AudioManager audioManager = null;
     private AudioFocusRequest focusRequest = null;
     private boolean noisyReceiverRegistered = false;
     private final Random rng = new Random();
-    private static volatile long playToken = 0L;
+    private static final AtomicLong playToken = new AtomicLong(0L);
 
     private final BroadcastReceiver noisyReceiver = new BroadcastReceiver() {
         @Override
@@ -147,9 +162,10 @@ public class MusicPlayerService extends Service {
 
     public static int getLivePositionMs() {
         MusicPlayerService svc = activeService;
-        if (svc != null && svc.mediaPlayer != null && isPrepared) {
+        MediaPlayer mp = (svc != null) ? svc.mediaPlayer : null;
+        if (mp != null && isPrepared) {
             try {
-                positionMs = svc.mediaPlayer.getCurrentPosition();
+                positionMs = mp.getCurrentPosition();
             } catch (Exception ignored) {}
         }
         return positionMs;
@@ -309,6 +325,8 @@ public class MusicPlayerService extends Service {
     }
 
     private void ensureQueueContains(int trackIdx) {
+        int size;
+        synchronized (playlist) { size = playlist.size(); }
         synchronized (activeQueue) {
             int found = activeQueue.indexOf(trackIdx);
             if (found >= 0) {
@@ -316,8 +334,6 @@ public class MusicPlayerService extends Service {
                 return;
             }
             activeQueue.clear();
-            int size;
-            synchronized (playlist) { size = playlist.size(); }
             for (int i = 0; i < size; i++) activeQueue.add(i);
             queuePosition = (trackIdx >= 0 && trackIdx < size) ? trackIdx : 0;
         }
@@ -377,7 +393,7 @@ public class MusicPlayerService extends Service {
             item = playlist.get(index);
         }
 
-        final long token = ++playToken;
+        final long token = playToken.incrementAndGet();
         lastError = "";
         releaseMediaPlayerAndEq();
 
@@ -403,13 +419,13 @@ public class MusicPlayerService extends Service {
             return;
         }
 
-        // Load ID3/FLAC metadata & embedded album art asynchronously (never blocks playback startup)
-        new Thread(new Runnable() {
+        // Load ID3/FLAC metadata & embedded album art asynchronously via managed single-thread worker
+        metadataExecutor.execute(new Runnable() {
             @Override
             public void run() {
                 loadMetadataAndArtAsync(item.uriString, token);
             }
-        }).start();
+        });
 
         try {
             MediaPlayer mp = new MediaPlayer();
@@ -490,12 +506,14 @@ public class MusicPlayerService extends Service {
         if ((savedUri == null || savedUri.isEmpty()) && (savedName == null || savedName.isEmpty())) return;
 
         final int matchedIdx;
+        final int playlistSize;
         final TrackItem matchedItem;
         synchronized (playlist) {
-            if (playlist.isEmpty()) return;
+            playlistSize = playlist.size();
+            if (playlistSize == 0) return;
             int idx = -1;
             if (savedUri != null && !savedUri.isEmpty()) {
-                for (int i = 0; i < playlist.size(); i++) {
+                for (int i = 0; i < playlistSize; i++) {
                     if (savedUri.equals(playlist.get(i).uriString)) {
                         idx = i;
                         break;
@@ -503,25 +521,27 @@ public class MusicPlayerService extends Service {
                 }
             }
             if (idx < 0 && savedName != null && !savedName.isEmpty()) {
-                for (int i = 0; i < playlist.size(); i++) {
+                for (int i = 0; i < playlistSize; i++) {
                     if (savedName.equals(playlist.get(i).name)) {
                         idx = i;
                         break;
                     }
                 }
             }
-            if (idx < 0) return;
+            if (idx < 0 || idx >= playlistSize) return;
             matchedIdx = idx;
             matchedItem = playlist.get(idx);
-            synchronized (activeQueue) {
-                activeQueue.clear();
-                for (int i = 0; i < playlist.size(); i++) activeQueue.add(i);
-                queuePosition = matchedIdx;
-            }
         }
 
         if (isPlaying || currentIndex >= 0) return;
-        final long token = ++playToken;
+        synchronized (activeQueue) {
+            if (isPlaying || currentIndex >= 0) return;
+            activeQueue.clear();
+            for (int i = 0; i < playlistSize; i++) activeQueue.add(i);
+            queuePosition = matchedIdx;
+        }
+
+        final long token = playToken.incrementAndGet();
         currentIndex = matchedIdx;
         currentUri = matchedItem.uriString;
         currentTitle = stripExtension(matchedItem.name);
@@ -534,14 +554,14 @@ public class MusicPlayerService extends Service {
         MainActivity.notifyPlayerStateChanged();
 
         final Context appCtx = ctx.getApplicationContext();
-        new Thread(new Runnable() {
+        metadataExecutor.execute(new Runnable() {
             @Override
             public void run() {
                 MediaMetadataRetriever mmr = null;
                 try {
                     mmr = new MediaMetadataRetriever();
                     mmr.setDataSource(appCtx, Uri.parse(matchedItem.uriString));
-                    if (token != playToken) return;
+                    if (token != playToken.get()) return;
                     String t = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE);
                     String a = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST);
                     String alb = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM);
@@ -553,7 +573,7 @@ public class MusicPlayerService extends Service {
                         try { durationMs = Math.max(0, Integer.parseInt(durStr.trim())); } catch (Exception ignored) {}
                     }
                     byte[] pic = mmr.getEmbeddedPicture();
-                    if (pic != null && pic.length > 0 && pic.length <= 8 * 1024 * 1024 && token == playToken) {
+                    if (pic != null && pic.length > 0 && pic.length <= 8 * 1024 * 1024 && token == playToken.get()) {
                         BitmapFactory.Options opts = new BitmapFactory.Options();
                         opts.inJustDecodeBounds = true;
                         BitmapFactory.decodeByteArray(pic, 0, pic.length, opts);
@@ -568,12 +588,12 @@ public class MusicPlayerService extends Service {
                             bmp.compress(Bitmap.CompressFormat.JPEG, 82, baos);
                             bmp.recycle();
                             String b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP);
-                            if (token == playToken) {
+                            if (token == playToken.get()) {
                                 currentArtDataUri = "data:image/jpeg;base64," + b64;
                             }
                         }
                     }
-                    if (token == playToken) {
+                    if (token == playToken.get()) {
                         MainActivity.notifyPlayerStateChanged();
                     }
                 } catch (Exception ignored) {
@@ -583,7 +603,7 @@ public class MusicPlayerService extends Service {
                     }
                 }
             }
-        }).start();
+        });
     }
 
     private void loadMetadataAndArtAsync(String uriStr, long token) {
@@ -591,7 +611,7 @@ public class MusicPlayerService extends Service {
         try {
             mmr = new MediaMetadataRetriever();
             mmr.setDataSource(getApplicationContext(), Uri.parse(uriStr));
-            if (token != playToken) return;
+            if (token != playToken.get()) return;
             String t = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE);
             String a = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST);
             String alb = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM);
@@ -600,7 +620,7 @@ public class MusicPlayerService extends Service {
             if (alb != null && !alb.trim().isEmpty()) currentAlbum = alb.trim();
 
             byte[] pic = mmr.getEmbeddedPicture();
-            if (pic != null && pic.length > 0 && token == playToken) {
+            if (pic != null && pic.length > 0 && pic.length <= 8 * 1024 * 1024 && token == playToken.get()) {
                 BitmapFactory.Options opts = new BitmapFactory.Options();
                 opts.inJustDecodeBounds = true;
                 BitmapFactory.decodeByteArray(pic, 0, pic.length, opts);
@@ -615,15 +635,22 @@ public class MusicPlayerService extends Service {
                     bmp.compress(Bitmap.CompressFormat.JPEG, 82, baos);
                     bmp.recycle();
                     String b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP);
-                    if (token == playToken) {
+                    if (token == playToken.get()) {
                         currentArtDataUri = "data:image/jpeg;base64," + b64;
                     }
                 }
             }
-            if (token == playToken) {
-                updateMediaSessionMetadata();
-                updateNotification();
-                MainActivity.notifyPlayerStateChanged();
+            if (token == playToken.get()) {
+                mainHandler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (token == playToken.get() && activeService == MusicPlayerService.this) {
+                            updateMediaSessionMetadata();
+                            updateNotification();
+                            MainActivity.notifyPlayerStateChanged();
+                        }
+                    }
+                });
             }
         } catch (Exception ignored) {
         } finally {
@@ -771,7 +798,7 @@ public class MusicPlayerService extends Service {
     }
 
     private void stopPlayerCompletely() {
-        playToken++;
+        playToken.incrementAndGet();
         releaseMediaPlayerAndEq();
         abandonAudioFocus();
         isPlaying = false;
@@ -792,16 +819,17 @@ public class MusicPlayerService extends Service {
     }
 
     private void releaseMediaPlayerAndEq() {
-        releasePlayerEq();
-        if (mediaPlayer != null) {
-            try {
-                if (mediaPlayer.isPlaying()) mediaPlayer.stop();
-                mediaPlayer.reset();
-                mediaPlayer.release();
-            } catch (Exception ignored) {}
-            mediaPlayer = null;
-        }
         isPrepared = false;
+        releasePlayerEq();
+        MediaPlayer mp = mediaPlayer;
+        mediaPlayer = null;
+        if (mp != null) {
+            try {
+                if (mp.isPlaying()) mp.stop();
+                mp.reset();
+                mp.release();
+            } catch (Exception ignored) {}
+        }
     }
 
     private void updateMediaSessionMetadata() {
@@ -902,7 +930,8 @@ public class MusicPlayerService extends Service {
 
     @Override
     public void onDestroy() {
-        playToken++;
+        playToken.incrementAndGet();
+        mainHandler.removeCallbacksAndMessages(null);
         releaseMediaPlayerAndEq();
         abandonAudioFocus();
         if (noisyReceiverRegistered) {

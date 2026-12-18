@@ -156,6 +156,27 @@ final class MusicLibraryScanner {
                 MusicPlayerService.currentIndex = -1;
             }
         }
+        final int newSize = found.size();
+        synchronized (MusicPlayerService.activeQueue) {
+            if (newSize == 0) {
+                MusicPlayerService.activeQueue.clear();
+                MusicPlayerService.queuePosition = -1;
+            } else {
+                boolean hasOutOfBounds = false;
+                for (int qIdx : MusicPlayerService.activeQueue) {
+                    if (qIdx < 0 || qIdx >= newSize) {
+                        hasOutOfBounds = true;
+                        break;
+                    }
+                }
+                if (hasOutOfBounds || MusicPlayerService.activeQueue.isEmpty()) {
+                    MusicPlayerService.activeQueue.clear();
+                    for (int i = 0; i < newSize; i++) MusicPlayerService.activeQueue.add(i);
+                    int cur = MusicPlayerService.currentIndex;
+                    MusicPlayerService.queuePosition = (cur >= 0 && cur < newSize) ? cur : -1;
+                }
+            }
+        }
         MusicPlayerService.restoreLastTrackIfIdle(host);
         host.runOnUiThread(new Runnable() {
             @Override
@@ -324,7 +345,10 @@ final class MusicLibraryScanner {
         try {
             c = host.getContentResolver().query(uri, new String[] { OpenableColumns.DISPLAY_NAME }, null, null, null);
             if (c != null && c.moveToFirst()) {
-                return c.getString(0);
+                String dn = c.getString(0);
+                if (dn != null && !dn.trim().isEmpty()) {
+                    return dn;
+                }
             }
         } catch (Exception ignored) {
         } finally {
