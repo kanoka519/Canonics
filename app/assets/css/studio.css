@@ -1,0 +1,187 @@
+/* Canonics Studio Stylesheet (extracted from index.html in v2.4.9) */
+body {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'PingFang TC', 'Noto Sans TC', 'Microsoft JhengHei', sans-serif;
+  background-color: #000000;
+  color: #f4f4f5;
+}
+/* Custom vertical/horizontal range slider styling (Unified OLED Rose-Coral) */
+input[type="range"].eq-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+input[type="range"].eq-slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 9999px;
+  background: #27272a;
+}
+input[type="range"].eq-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 9999px;
+  background: #f43f5e;
+  border: 2px solid #000000;
+  margin-top: -5.5px;
+  box-shadow: 0 0 0 2px rgba(244, 63, 94, 0.30);
+  transition: transform 0.12s ease, background-color 0.12s ease;
+}
+input[type="range"].eq-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.15);
+  background: #fb7185;
+}
+.glass-panel {
+  background: rgba(20, 20, 24, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(16px);
+}
+.pulse-dot {
+  animation: pulseDot 1.6s infinite;
+}
+@keyframes pulseDot {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.85); }
+}
+  
+/* v1.4.0 Reference Music Player Slim Rose Seekbar */
+.np-range {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+  outline: none;
+}
+.np-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #f43f5e;
+  box-shadow: 0 0 8px rgba(244, 63, 94, 0.7);
+  cursor: pointer;
+}
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+/* v1.6.0 Edge-to-Edge Safe Area Insets (populated by Android WindowInsets) */
+:root {
+  --safe-top: 0px;
+  --safe-bottom: 0px;
+  --safe-left: 0px;
+  --safe-right: 0px;
+}
+#tuner-header {
+  padding-top: var(--safe-top);
+  padding-left: var(--safe-left);
+  padding-right: var(--safe-right);
+}
+main {
+  padding-bottom: calc(1.25rem + var(--safe-bottom));
+}
+#toast {
+  bottom: calc(1.25rem + var(--safe-bottom));
+}
+#player-top-bar {
+  padding-top: calc(0.75rem + var(--safe-top));
+  padding-left: calc(0.875rem + var(--safe-left));
+  padding-right: calc(0.875rem + var(--safe-right));
+}
+#player-track-list {
+  padding-bottom: calc(6.5rem + var(--safe-bottom));
+}
+#player-mini-bar {
+  bottom: calc(1rem + var(--safe-bottom));
+  left: calc(0.875rem + var(--safe-left));
+  right: calc(0.875rem + var(--safe-right));
+}
+#np-top-bar {
+  padding-top: calc(0.75rem + var(--safe-top));
+  padding-left: calc(1rem + var(--safe-left));
+  padding-right: calc(1rem + var(--safe-right));
+}
+#np-bottom-controls {
+  padding-bottom: calc(1.5rem + var(--safe-bottom));
+  padding-left: calc(1.5rem + var(--safe-left));
+  padding-right: calc(1.5rem + var(--safe-right));
+}
+#track-sheet-inner, #queue-sheet-inner {
+  padding-bottom: calc(1.25rem + var(--safe-bottom));
+}
+#preset-manager-modal {
+  padding-top: calc(0.75rem + var(--safe-top));
+  padding-bottom: calc(0.75rem + var(--safe-bottom));
+}
+#settings-top-bar {
+  padding-top: calc(0.75rem + var(--safe-top));
+  padding-left: calc(1rem + var(--safe-left));
+  padding-right: calc(1rem + var(--safe-right));
+}
+#settings-scroll-body {
+  padding-bottom: calc(2rem + var(--safe-bottom));
+}
+/* v2.0.0 Studio 10-Band Vertical Fader Console */
+.vfader-rail {
+  position: relative;
+  width: 100%;
+  height: 148px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: ns-resize;
+}
+.vfader-track {
+  position: relative;
+  width: 5px;
+  height: 100%;
+  border-radius: 999px;
+  background: #27272a;
+  overflow: visible;
+}
+.vfader-zero-tick {
+  position: absolute;
+  left: -4px;
+  right: -4px;
+  top: 50%;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.16);
+  pointer-events: none;
+}
+.vfader-fill {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  border-radius: 999px;
+  background: linear-gradient(to top, #e11d48, #fb7185);
+  box-shadow: 0 0 10px rgba(244, 63, 94, 0.45);
+  pointer-events: none;
+}
+.vfader-thumb {
+  position: absolute;
+  left: 50%;
+  width: 16px;
+  height: 16px;
+  transform: translate(-50%, 50%);
+  border-radius: 999px;
+  background: #f43f5e;
+  border: 2px solid #ffe4e6;
+  box-shadow: 0 0 12px rgba(244, 63, 94, 0.75);
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.vfader-thumb::after {
+  content: '';
+  width: 4px;
+  height: 4px;
+  border-radius: 999px;
+  background: #ffffff;
+}
