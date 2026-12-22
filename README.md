@@ -9,7 +9,7 @@
 [Privacy](https://www.google.com/search?q=app%2FAndroidManifest.xml)
 
 [Core Algorithms](#core-algorithmic-architecture) •
-[Architecture (v2.5.4)](#modular-architecture-v254) •
+[Architecture (v2.6.0)](#modular-architecture-v260) •
 [Visual Highlights](#visual-highlights) •
 [Verified Benchmarks](#verified-benchmarks) •
 [Repository Structure](#repository-structure) •
@@ -34,7 +34,7 @@ Standardized headphone target curves (Harman In-Ear 2019, Harman Over-Ear 2018, 
 | **3. Adaptive 1D Bayesian Psychophysics & Blind A/B** | Exact 151-point discrete posterior grid ($\Theta=[-7.5, +7.5]$) with logistic lapse model ($\beta=2.2, \varepsilon=0.10$) & Hybrid Drift Anchor ($\alpha_{\text{drift}}=0.04$) | Step clamp $[0.20, 1.65]$; $0.00\,\text{dB}$ pink-noise K-weighted loudness alignment; fixed-horizon exact Binomial testing ($N_{\text{eff}} = 5$ one-sided, $N_{\text{eff}} = 6$ two-sided, single final unblinding, Type I error $= 3.125\% \le 5\%$); $V^+$ relative-delta projection ($w_{\text{sig}}=1.40$) | 
 | **4. Resilient Empirical Bayes Prior Engine** | Cavity likelihood extraction + zero-shrinkage discounted conjugate precision ($\gamma=0.88$, $\sigma_{\min}=1.30$) + Huber clipping ($\Delta_{\max}=2.0$) | **Zero-Information Invariance** ($w_s=0 \implies \Delta\mu \equiv 0$); uncapped $H = 5.42$ ($\text{ESS}_\infty = 8.33$), operational cap-dominated $H_{\text{eff}} = 1.55$ sessions ($\text{ESS}_{\text{eff}} = 2.77$); **Consecutive-Surprise Reset** evaluated before zero-info gate ($\lvert s \rvert \ge 2 \implies \gamma_{\text{eff}}=0.20, \Delta_{\max}=4.5, w_{\max}=0.48$); strict transducer slot isolation | 
 
-## Modular Architecture (v2.5.4)
+## Modular Architecture (v2.6.0)
 
 Since v2.4.7, the Android codebase has been refactored into a cleanly layered, zero-bundler offline architecture verified against the frozen `v0` numerical baseline and ESLint `no-undef` static analysis:
 
@@ -45,6 +45,8 @@ Since v2.4.7, the Android codebase has been refactored into a cleanly layered, z
 * **Adaptive DAC Sample-Rate DSP:** `getActiveSampleRate()` dynamically tracks `44.1 / 48 / 96 / 192 kHz` output contexts across both `biquadPeakingDb()` and the sample-rate-cached `getFrUnitBasis()` FR-fitting matrix, while preserving fixed `48 kHz` coefficients for ITU-R BS.1770-4 `K_WEIGHTS`.
 
 * **RSI Concurrency & Security Hardening (v2.5.4):** Eliminated all nested `synchronized` locks across Java services, migrated playback token tracking to `AtomicLong` with managed single-thread metadata/art workers (8 MB art cap), unified preamp clamping, enforced `javac --release 8 -Xlint:all,-deprecation -Werror` (0 warnings), and hardened DOM/DSP boundary guards.
+
+* **Native 4×2 Home-Screen Player Widget (v2.6.0):** Added zero-dependency `AppWidgetProvider` + `RemoteViews` (`CanonicsPlayerWidgetProvider.java`) with Studio OLED layout, `<= 160 px RGB_565` album art thumbnails, Prev / Play-Pause / Next controls, one-tap 10-band EQ Bypass toggle, bidirectional state sync across `MusicPlayerService` / `CanonicsBridge` / `MusicLibraryScanner`, and cold-start last-track fallback with automatic FGS cleanup on empty libraries.
 
 ## Visual Highlights
 
@@ -91,15 +93,16 @@ Evaluated against the **Harman In-Ear 2019** target over $20\text{--}10{,}000\,\
 
 ```
 canonics/
-├── app/                          # Android API 36 + Offline Modular Web DSP application (v2.5.4)
-│   ├── AndroidManifest.xml       # Zero INTERNET permission, offline-first manifest (versionCode 44)
+├── app/                          # Android API 36 + Offline Modular Web DSP application (v2.6.0)
+│   ├── AndroidManifest.xml       # Zero INTERNET permission, offline-first manifest (versionCode 45)
 │   ├── src/com/eqassistant/app/
 │   │   ├── MainActivity.java     # Activity lifecycle, WebView hosting, SAF & AudioManager callbacks
 │   │   ├── CanonicsBridge.java   # Standalone 40-method @JavascriptInterface bridge & whitelisted KV store
 │   │   ├── MusicLibraryScanner.java # Managed background SAF scanner, importer & export writer
 │   │   ├── AudioDeviceMonitor.java  # Safe AudioDeviceCallback & output transducer detector
 │   │   ├── GlobalEqService.java  # System-wide DynamicsProcessing / Equalizer foreground service
-│   │   └── MusicPlayerService.java # Native local audio playback foreground service
+│   │   ├── MusicPlayerService.java # Native local audio playback foreground service
+│   │   └── CanonicsPlayerWidgetProvider.java # Native 4x2 home-screen player & EQ toggle widget
 │   ├── assets/                   # Zero-bundler offline Web DSP frontend
 │   │   ├── index.html            # Semantic HTML shell with strict classic <script> load order
 │   │   ├── tailwind.js           # Offline Tailwind CSS runtime
@@ -116,7 +119,7 @@ canonics/
 │   │       ├── preset-library.js # Multi-preset storage, switching & JSON import/export controller
 │   │       ├── local-player.js   # Local music player UI, queue & custom album controller
 │   │       └── app-main.js       # Application orchestrator & dependency-injected controller wiring
-│   ├── res/                      # App icons and themes
+│   ├── res/                      # App icons, themes, and 4x2 home-screen widget layouts/drawables
 │   └── scripts/build_apk.py      # Portable env-var driven APK build script
 ├── benchmarks/                   # Reproducible RSI Monte Carlo & figure generation suite
 │   ├── requirements.txt

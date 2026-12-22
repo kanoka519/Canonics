@@ -449,11 +449,14 @@ final class CanonicsBridge {
     public void playerUpdateEq(final String gainsCsv, final float preampDb, final boolean eqEnabled) {
         final float[] gains = MainActivity.parseGainsCsv(gainsCsv);
         if (gains == null) return;
-        System.arraycopy(gains, 0, MusicPlayerService.sharedGains, 0, 10);
+        MusicPlayerService.sharedGains = gains.clone();
         final float safePreamp = MainActivity.sanitizePreamp(preampDb);
         MusicPlayerService.sharedPreamp = safePreamp;
         MusicPlayerService.eqEnabled = eqEnabled;
-        if (!MusicPlayerService.isPrepared) return;
+        if (!MusicPlayerService.isPrepared) {
+            CanonicsPlayerWidgetProvider.requestUpdate(host);
+            return;
+        }
         host.runOnUiThread(new Runnable() {
             @Override
             public void run() {

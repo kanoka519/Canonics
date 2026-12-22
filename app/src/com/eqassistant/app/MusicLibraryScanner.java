@@ -190,6 +190,7 @@ final class MusicLibraryScanner {
                     Toast.makeText(host, msg, Toast.LENGTH_LONG).show();
                 }
                 host.evalJs("if (typeof window.onLocalPlaylistLoaded === 'function') window.onLocalPlaylistLoaded();");
+                CanonicsPlayerWidgetProvider.requestUpdate(host);
             }
         });
     }
@@ -298,6 +299,7 @@ final class MusicLibraryScanner {
                             if (host.isFinishing() || host.isDestroyed()) return;
                             Toast.makeText(host, "已加入 " + added + " 首音檔至歌單", Toast.LENGTH_SHORT).show();
                             host.evalJs("if (typeof window.onLocalPlaylistLoaded === 'function') window.onLocalPlaylistLoaded();");
+                            CanonicsPlayerWidgetProvider.requestUpdate(host);
                         }
                     });
                 }

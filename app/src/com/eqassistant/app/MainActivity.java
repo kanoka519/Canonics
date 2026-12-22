@@ -49,7 +49,7 @@ public class MainActivity extends Activity {
     static final String KEY_PLAY_MODE = "play_mode_v1";
     static final String KEY_SORT_MODE = "sort_mode_v1";
 
-    private static WeakReference<MainActivity> activeInstance = null;
+    private static volatile WeakReference<MainActivity> activeInstance = null;
 
     private WebView webView;
     private AudioDeviceMonitor audioDeviceMonitor;

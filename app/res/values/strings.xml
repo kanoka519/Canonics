@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_player_label">Canonics 本機播放器</string>
+    <string name="widget_player_desc">在桌面快速控制本機音樂播放與 10 段耳機 EQ 開關</string>
+</resources>

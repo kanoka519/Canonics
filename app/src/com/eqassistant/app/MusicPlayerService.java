@@ -49,6 +49,7 @@ public class MusicPlayerService extends Service {
     public static final String ACTION_SEEK = "com.eqassistant.app.PLAYER_SEEK";
     public static final String ACTION_SET_MODE = "com.eqassistant.app.PLAYER_SET_MODE";
     public static final String ACTION_UPDATE_EQ = "com.eqassistant.app.PLAYER_UPDATE_EQ";
+    public static final String ACTION_TOGGLE_EQ = "com.eqassistant.app.PLAYER_TOGGLE_EQ";
     public static final String ACTION_STOP = "com.eqassistant.app.PLAYER_STOP";
 
     public static final String EXTRA_INDEX = "index";
@@ -106,6 +107,7 @@ public class MusicPlayerService extends Service {
     public static volatile String currentAlbum = "";
     public static volatile String currentFormat = "";
     public static volatile String currentArtDataUri = "";
+    public static volatile Bitmap currentArtThumb = null;
     public static volatile String playMode = "order"; // "order" | "one" | "shuffle"
     public static volatile boolean eqEnabled = true;
     public static volatile String lastError = "";
@@ -252,10 +254,12 @@ public class MusicPlayerService extends Service {
         if (ACTION_UPDATE_EQ.equals(action)) {
             float[] g = intent.getFloatArrayExtra(EXTRA_GAINS);
             if (g != null && g.length == 10) {
+                float[] nextGains = new float[10];
                 for (int i = 0; i < 10; i++) {
                     float v = g[i];
-                    sharedGains[i] = (Float.isNaN(v) || Float.isInfinite(v)) ? 0.0f : Math.max(-12.0f, Math.min(12.0f, v));
+                    nextGains[i] = (Float.isNaN(v) || Float.isInfinite(v)) ? 0.0f : Math.max(-12.0f, Math.min(12.0f, v));
                 }
+                sharedGains = nextGains;
             }
             float rawPre = intent.getFloatExtra(EXTRA_PREAMP, sharedPreamp);
             sharedPreamp = (Float.isNaN(rawPre) || Float.isInfinite(rawPre)) ? 0.0f : Math.max(-18.0f, Math.min(0.0f, rawPre));
@@ -265,6 +269,16 @@ public class MusicPlayerService extends Service {
             applyEqToPlayer();
             if (isPrepared) updateNotification();
             MainActivity.notifyPlayerStateChanged();
+            CanonicsPlayerWidgetProvider.requestUpdate(this);
+            return START_NOT_STICKY;
+        }
+
+        if (ACTION_TOGGLE_EQ.equals(action)) {
+            eqEnabled = !eqEnabled;
+            applyEqToPlayer();
+            if (isPrepared) updateNotification();
+            MainActivity.notifyPlayerStateChanged();
+            CanonicsPlayerWidgetProvider.requestUpdate(this);
             return START_NOT_STICKY;
         }
 
@@ -384,7 +398,9 @@ public class MusicPlayerService extends Service {
                 lastError = "歌單為空，請先選擇音樂資料夾或音檔";
                 isPlaying = false;
                 stopForeground(true);
+                stopSelf();
                 MainActivity.notifyPlayerStateChanged();
+                CanonicsPlayerWidgetProvider.requestUpdate(this);
                 return;
             }
             if (index < 0) index = playlist.size() - 1;
@@ -403,6 +419,7 @@ public class MusicPlayerService extends Service {
         currentAlbum = item.folder;
         currentFormat = item.ext.toUpperCase(Locale.US);
         currentArtDataUri = "";
+        currentArtThumb = null;
 
         try {
             getSharedPreferences(PLAYER_PREFS, Context.MODE_PRIVATE)
@@ -416,6 +433,7 @@ public class MusicPlayerService extends Service {
             lastError = "無法取得系統音訊焦點";
             isPlaying = false;
             MainActivity.notifyPlayerStateChanged();
+            CanonicsPlayerWidgetProvider.requestUpdate(this);
             return;
         }
 
@@ -487,6 +505,7 @@ public class MusicPlayerService extends Service {
             isPrepared = false;
             syncGlobalEqPause(false);
             MainActivity.notifyPlayerStateChanged();
+            CanonicsPlayerWidgetProvider.requestUpdate(this);
         }
     }
 
@@ -549,6 +568,7 @@ public class MusicPlayerService extends Service {
         currentAlbum = matchedItem.folder;
         currentFormat = matchedItem.ext.toUpperCase(Locale.US);
         currentArtDataUri = "";
+        currentArtThumb = null;
         durationMs = 0;
         positionMs = 0;
         MainActivity.notifyPlayerStateChanged();
@@ -584,17 +604,20 @@ public class MusicPlayerService extends Service {
                         opts.inSampleSize = sample;
                         Bitmap bmp = BitmapFactory.decodeByteArray(pic, 0, pic.length, opts);
                         if (bmp != null) {
+                            Bitmap thumb = createWidgetThumb(bmp);
                             ByteArrayOutputStream baos = new ByteArrayOutputStream();
                             bmp.compress(Bitmap.CompressFormat.JPEG, 82, baos);
                             bmp.recycle();
                             String b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP);
                             if (token == playToken.get()) {
                                 currentArtDataUri = "data:image/jpeg;base64," + b64;
+                                currentArtThumb = thumb;
                             }
                         }
                     }
                     if (token == playToken.get()) {
                         MainActivity.notifyPlayerStateChanged();
+                        CanonicsPlayerWidgetProvider.requestUpdate(appCtx);
                     }
                 } catch (Exception ignored) {
                 } finally {
@@ -631,12 +654,14 @@ public class MusicPlayerService extends Service {
                 opts.inSampleSize = sample;
                 Bitmap bmp = BitmapFactory.decodeByteArray(pic, 0, pic.length, opts);
                 if (bmp != null) {
+                    Bitmap thumb = createWidgetThumb(bmp);
                     ByteArrayOutputStream baos = new ByteArrayOutputStream();
                     bmp.compress(Bitmap.CompressFormat.JPEG, 82, baos);
                     bmp.recycle();
                     String b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP);
                     if (token == playToken.get()) {
                         currentArtDataUri = "data:image/jpeg;base64," + b64;
+                        currentArtThumb = thumb;
                     }
                 }
             }
@@ -679,10 +704,12 @@ public class MusicPlayerService extends Service {
     private void applyEqToPlayer() {
         if (playerEq == null || Build.VERSION.SDK_INT < 28) return;
         try {
+            float[] localGains = sharedGains;
             playerEq.setInputGainAllChannelsTo(sharedPreamp);
             DynamicsProcessing.Eq eq = new DynamicsProcessing.Eq(true, true, 10);
             for (int i = 0; i < 10; i++) {
-                float g = Math.max(-12.0f, Math.min(12.0f, sharedGains[i]));
+                float rawG = (localGains != null && i < localGains.length) ? localGains[i] : 0.0f;
+                float g = (Float.isNaN(rawG) || Float.isInfinite(rawG)) ? 0.0f : Math.max(-12.0f, Math.min(12.0f, rawG));
                 eq.setBand(i, new DynamicsProcessing.EqBand(true, BAND_UPPER_CUTOFFS[i], g));
             }
             playerEq.setPreEqAllChannelsTo(eq);
@@ -708,10 +735,21 @@ public class MusicPlayerService extends Service {
         } else {
             int size;
             synchronized (playlist) { size = playlist.size(); }
+            if (size == 0) {
+                seedLastTrackForColdStart();
+                synchronized (playlist) { size = playlist.size(); }
+            }
             if (size > 0) {
                 int target = currentIndex >= 0 && currentIndex < size ? currentIndex : 0;
                 ensureQueueContains(target);
                 playTrackAtIndex(target);
+            } else {
+                lastError = "請先開啟 App 選擇音樂資料夾";
+                isPlaying = false;
+                stopForeground(true);
+                stopSelf();
+                MainActivity.notifyPlayerStateChanged();
+                CanonicsPlayerWidgetProvider.requestUpdate(this);
             }
         }
     }
@@ -751,7 +789,19 @@ public class MusicPlayerService extends Service {
         }
         int size;
         synchronized (playlist) { size = playlist.size(); }
-        if (size == 0) return;
+        if (size == 0) {
+            seedLastTrackForColdStart();
+            synchronized (playlist) { size = playlist.size(); }
+        }
+        if (size == 0) {
+            lastError = "請先開啟 App 選擇音樂資料夾";
+            isPlaying = false;
+            stopForeground(true);
+            stopSelf();
+            MainActivity.notifyPlayerStateChanged();
+            CanonicsPlayerWidgetProvider.requestUpdate(this);
+            return;
+        }
         playTrackAtIndex((currentIndex + 1) % size);
     }
 
@@ -781,7 +831,19 @@ public class MusicPlayerService extends Service {
         }
         int size;
         synchronized (playlist) { size = playlist.size(); }
-        if (size == 0) return;
+        if (size == 0) {
+            seedLastTrackForColdStart();
+            synchronized (playlist) { size = playlist.size(); }
+        }
+        if (size == 0) {
+            lastError = "請先開啟 App 選擇音樂資料夾";
+            isPlaying = false;
+            stopForeground(true);
+            stopSelf();
+            MainActivity.notifyPlayerStateChanged();
+            CanonicsPlayerWidgetProvider.requestUpdate(this);
+            return;
+        }
         playTrackAtIndex((currentIndex - 1 + size) % size);
     }
 
@@ -809,6 +871,7 @@ public class MusicPlayerService extends Service {
         stopForeground(true);
         stopSelf();
         MainActivity.notifyPlayerStateChanged();
+        CanonicsPlayerWidgetProvider.requestUpdate(this);
     }
 
     private void releasePlayerEq() {
@@ -920,6 +983,49 @@ public class MusicPlayerService extends Service {
         if (nm != null) {
             nm.notify(NOTIF_ID, buildNotification());
         }
+        CanonicsPlayerWidgetProvider.requestUpdate(this);
+    }
+
+    private void seedLastTrackForColdStart() {
+        try {
+            android.content.SharedPreferences sp = getSharedPreferences(PLAYER_PREFS, Context.MODE_PRIVATE);
+            String savedUri = sp.getString(KEY_LAST_TRACK_URI, "");
+            String savedName = sp.getString(KEY_LAST_TRACK_NAME, "");
+            if (savedUri == null || savedUri.isEmpty()) return;
+            String name = (savedName != null && !savedName.isEmpty()) ? savedName : "audio_track";
+            String ext = MusicLibraryScanner.extractAudioExt(name);
+            if (ext.isEmpty()) ext = "audio";
+            TrackItem item = new TrackItem(savedUri, name, ext, "上次播放", 0L, 0L);
+            synchronized (playlist) {
+                if (playlist.isEmpty()) {
+                    playlist.add(item);
+                }
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private static Bitmap createWidgetThumb(Bitmap src) {
+        if (src == null) return null;
+        try {
+            int w = src.getWidth();
+            int h = src.getHeight();
+            if (w <= 0 || h <= 0) return null;
+            int maxDim = Math.max(w, h);
+            if (maxDim <= 160) {
+                return src.copy(Bitmap.Config.RGB_565, false);
+            }
+            float scale = 160.0f / (float) maxDim;
+            int tw = Math.max(1, Math.round(w * scale));
+            int th = Math.max(1, Math.round(h * scale));
+            Bitmap scaled = Bitmap.createScaledBitmap(src, tw, th, true);
+            Bitmap compact = scaled.copy(Bitmap.Config.RGB_565, false);
+            if (scaled != src && scaled != compact) {
+                scaled.recycle();
+            }
+            return compact;
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     private static String stripExtension(String filename) {
@@ -944,6 +1050,7 @@ public class MusicPlayerService extends Service {
         }
         isPlaying = false;
         activeService = null;
+        CanonicsPlayerWidgetProvider.requestUpdate(this);
         super.onDestroy();
     }
 
