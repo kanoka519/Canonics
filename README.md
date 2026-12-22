@@ -2,11 +2,10 @@
 
 **Psychoacoustic Headphone Equalization, Equal-Loudness Bayesian Psychophysics, and Resilient Empirical Bayes Preference Learning**
 
-[Version](https://www.google.com/search?q=app%2FAndroidManifest.xml)
-[License: GPL v3](https://www.google.com/search?q=LICENSE)
-[Android API](https://www.google.com/search?q=app%2FAndroidManifest.xml)
-[Paper](https://www.google.com/search?q=paper%2FCore_Algorithms_and_Intelligent_Audio_Personalization_Report.pdf)
-[Privacy](https://www.google.com/search?q=app%2FAndroidManifest.xml)
+[![Version](https://img.shields.io/badge/Version-v2.6.0-blue.svg)](app/AndroidManifest.xml)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
+[![Android API](https://img.shields.io/badge/Android-API%2036%20(Min%2024)-brightgreen.svg)](app/AndroidManifest.xml)
+[![Paper](https://img.shields.io/badge/Monograph-20%20Pages%20PDF-navy.svg)](paper/Core_Algorithms_and_Intelligent_Audio_Personalization_Report.pdf)
 
 [Core Algorithms](#core-algorithmic-architecture) •
 [Architecture (v2.6.0)](#modular-architecture-v260) •
@@ -184,4 +183,4 @@ The full 20-page mathematical monograph—including formal proofs of **Theorem 7
 
 * **Third-Party Components:** Incorporates GPLv3-compatible MIT-licensed target curves ([AutoEq](https://github.com/jaakkopasanen/AutoEq), Copyright © Jaakko Pasanen), [Tailwind CSS](https://tailwindcss.com/) (MIT), and Android Platform APIs (AOSP, Apache-2.0).
 
-* **Audio Track Exclusion (Creative Commons):** Built-in reference listening excerpts—*All Comes to Life* by Madam Snowflake (**CC BY-NC 3.0**, non-commercial), *Dummy* by Ghost_k (**CC BY 3.0**), and Vivaldi's *Spring* 1st Movement performed by John Harrison / Wichita State University Chamber Players (**CC BY-SA 3.0 / 4.0**)—are **excluded from the GPLv3 code license** and remain governed by their respective Creative Commons licenses. See [THIRD_PARTY_NOTICES.md](https://www.google.com/search?q=THIRD_PARTY_NOTICES.md) for full attributions, source links, and commercial-redistribution notes.
+* **Audio Track Exclusion (Creative Commons):** Built-in reference listening excerpts—*All Comes to Life* by Madam Snowflake (**CC BY-NC 3.0**, non-commercial), *Dummy* by Ghost_k (**CC BY 2.5**), and Vivaldi's *Spring* 1st Movement performed by John Harrison / Wichita State University Chamber Players (**CC BY-SA 3.0 / 4.0**)—are **excluded from the GPLv3 code license** and remain governed by their respective Creative Commons licenses. See [THIRD_PARTY_NOTICES.md](https://www.google.com/search?q=THIRD_PARTY_NOTICES.md) for full attributions, source links, and commercial-redistribution notes.
