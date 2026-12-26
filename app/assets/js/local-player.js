@@ -23,7 +23,9 @@ let localPlayerEqEnabled = true;
 let localPlayerTimer = null;
 
 // Library UI State
-let plibTab = 'all';            // 'all' | 'folders' | 'albums' | 'favorites'
+let plibTab = 'all';            // 'all' | 'folders' | 'albums' | 'favorites' | 'history'
+let historySubTab = 'recent';   // 'recent' | 'top_duration' | 'top_plays'
+let clearHistoryConfirmUntil = 0;
 let plibFilterSqOnly = false;
 const VALID_SORT_MODES = ['name_asc', 'name_desc', 'recent', 'folder', 'size_desc'];
 const SORT_MODE_STORAGE_KEY = 'canonics_sort_mode_v1';
@@ -381,7 +383,256 @@ function renderLocalPlaylist() {
     const favTracks = getFilteredAndSortedTracks(localPlaylistCache.filter((t) => favoriteUris.has(t.uri)));
     if (countEl) countEl.textContent = `${favTracks.length} 首最愛`;
     renderTrackRows(listEl, favTracks);
+    return;
   }
+
+  // Tab 5: LISTENING HISTORY & DURATION STATS (v2.7.0 Option A)
+  if (plibTab === 'history') {
+    renderListeningHistoryView(listEl, countEl);
+  }
+}
+
+function formatListenDuration(ms) {
+  const totalSec = Math.max(0, Math.floor((Number(ms) || 0) / 1000));
+  if (totalSec < 60) return `${totalSec} 秒`;
+  const hrs = Math.floor(totalSec / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = totalSec % 60;
+  if (hrs > 0) return `${hrs} 小時 ${mins} 分`;
+  return secs > 0 ? `${mins} 分 ${secs} 秒` : `${mins} 分`;
+}
+
+function formatRelativePlayedAt(ts) {
+  const t = Number(ts) || 0;
+  if (t <= 0) return '';
+  const diffSec = Math.max(0, Math.floor((Date.now() - t) / 1000));
+  if (diffSec < 60) return '剛剛';
+  if (diffSec < 3600) return `${Math.floor(diffSec / 60)} 分鐘前`;
+  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)} 小時前`;
+  const d = new Date(t);
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mi = String(d.getMinutes()).padStart(2, '0');
+  return `${mm}/${dd} ${hh}:${mi}`;
+}
+
+function replayHistoryEntry(uri, title) {
+  let target = localPlaylistCache.find((t) => t.uri === uri);
+  if (!target && title) {
+    const norm = String(title).trim().toLowerCase();
+    target = localPlaylistCache.find((t) => stripAudioExt(t.name).trim().toLowerCase() === norm);
+  }
+  if (!target) {
+    showToast('此歌曲目前不在已掃描歌單中，請重新掃描資料夾');
+    return;
+  }
+  playTracksAsQueue(localPlaylistCache, localPlaylistCache.indexOf(target));
+}
+
+function renderListeningHistoryView(listEl, countEl) {
+  const stats = (Bridge && Bridge.player && typeof Bridge.player.getListeningStats === 'function')
+    ? Bridge.player.getListeningStats()
+    : { totalListenMs: 0, totalPlays: 0, todayListenMs: 0, last7DaysListenMs: 0, trackCount: 0, recent: [], topByDuration: [], topByPlays: [] };
+
+  const rawRecent = Array.isArray(stats.recent) ? stats.recent : [];
+  const seenRecentUris = new Set();
+  const recent = rawRecent.filter((h) => {
+    const key = h && (h.uri || h.title);
+    if (!key || seenRecentUris.has(key)) return false;
+    seenRecentUris.add(key);
+    return true;
+  });
+  const topByDur = Array.isArray(stats.topByDuration) ? stats.topByDuration : [];
+  const topByPlays = Array.isArray(stats.topByPlays) ? stats.topByPlays : [];
+  if (countEl) countEl.textContent = `${stats.totalPlays || 0} 次播放`;
+
+  const wrap = document.createElement('div');
+  wrap.className = 'py-3 space-y-3.5';
+
+  // 1. KPI Summary Cards (Today / 7 Days / All-Time)
+  const kpiGrid = document.createElement('div');
+  kpiGrid.className = 'grid grid-cols-3 gap-2';
+  const kpis = [
+    { label: '今日聆聽', val: formatListenDuration(stats.todayListenMs), accent: 'text-rose-400' },
+    { label: '近 7 天', val: formatListenDuration(stats.last7DaysListenMs), accent: 'text-white' },
+    { label: '累計總時長', val: formatListenDuration(stats.totalListenMs), accent: 'text-white' },
+  ];
+  kpis.forEach((k) => {
+    const card = document.createElement('div');
+    card.className = 'rounded-xl bg-zinc-950 border border-zinc-800/90 px-2.5 py-2.5';
+    const lbl = document.createElement('p');
+    lbl.className = 'text-[10px] text-zinc-500';
+    lbl.textContent = k.label;
+    const v = document.createElement('p');
+    v.className = `mt-1 text-xs font-semibold truncate ${k.accent}`;
+    v.textContent = k.val;
+    card.appendChild(lbl);
+    card.appendChild(v);
+    kpiGrid.appendChild(card);
+  });
+  wrap.appendChild(kpiGrid);
+
+  // Meta strip + Clear button
+  const metaRow = document.createElement('div');
+  metaRow.className = 'flex items-center justify-between gap-2 text-[11px] text-zinc-400';
+  const metaText = document.createElement('span');
+  metaText.textContent = `有效播放 ${stats.totalPlays || 0} 次 · 收聽過 ${stats.trackCount || 0} 首曲目`;
+  const clearBtn = document.createElement('button');
+  clearBtn.type = 'button';
+  clearBtn.className = 'shrink-0 rounded-full bg-zinc-900 hover:bg-rose-500/20 border border-zinc-800 px-2.5 py-1 text-[11px] text-zinc-400 hover:text-rose-300 transition';
+  const isConfirming = Date.now() < clearHistoryConfirmUntil;
+  clearBtn.textContent = isConfirming ? '再點一次確認清空' : '清空紀錄';
+  clearBtn.addEventListener('click', () => {
+    if (Date.now() < clearHistoryConfirmUntil) {
+      clearHistoryConfirmUntil = 0;
+      if (Bridge && Bridge.player && typeof Bridge.player.clearListeningStats === 'function') {
+        Bridge.player.clearListeningStats();
+      }
+      showToast('已清空所有聆聽紀錄與時長統計');
+      renderLocalPlaylist();
+    } else {
+      clearHistoryConfirmUntil = Date.now() + 4000;
+      showToast('再點一次「清空紀錄」即可確認重置');
+      renderLocalPlaylist();
+    }
+  });
+  metaRow.appendChild(metaText);
+  metaRow.appendChild(clearBtn);
+  wrap.appendChild(metaRow);
+
+  // 2. Sub-tab pills (Recent / Top Duration / Top Plays)
+  const subRow = document.createElement('div');
+  subRow.className = 'flex items-center gap-2 overflow-x-auto no-scrollbar';
+  const subTabs = [
+    { id: 'recent', label: '最近聆聽' },
+    { id: 'top_duration', label: '最常聽（時長）' },
+    { id: 'top_plays', label: '最常聽（次數）' },
+  ];
+  subTabs.forEach((st) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    const active = historySubTab === st.id;
+    b.className = active
+      ? 'shrink-0 rounded-full bg-rose-500/20 border border-rose-500/50 px-3 py-1 text-xs font-semibold text-rose-300'
+      : 'shrink-0 rounded-full bg-zinc-900 border border-zinc-800 px-3 py-1 text-xs text-zinc-400 hover:text-zinc-200';
+    b.textContent = st.label;
+    b.addEventListener('click', () => {
+      historySubTab = st.id;
+      renderLocalPlaylist();
+    });
+    subRow.appendChild(b);
+  });
+  wrap.appendChild(subRow);
+
+  // 3. List content
+  const itemsBox = document.createElement('div');
+  itemsBox.className = 'divide-y divide-zinc-900';
+
+  const q = (document.getElementById('player-search-input')?.value || '').trim().toLowerCase();
+  const filterItem = (item) => {
+    if (!q) return true;
+    return String(item.title || '').toLowerCase().includes(q)
+      || String(item.artist || '').toLowerCase().includes(q);
+  };
+
+  if (historySubTab === 'recent') {
+    const filtered = recent.filter(filterItem);
+    if (filtered.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'py-12 text-center text-xs text-zinc-500';
+      empty.textContent = recent.length === 0
+        ? '尚無聆聽紀錄。播放任意本機歌曲滿 5 秒後將自動紀錄（鎖屏與小工具播放皆計入）。'
+        : '找不到符合搜尋關鍵字的聆聽紀錄。';
+      itemsBox.appendChild(empty);
+    } else {
+      filtered.forEach((h) => {
+        const row = document.createElement('button');
+        row.type = 'button';
+        row.className = 'w-full text-left py-3 flex items-center justify-between gap-3 active:bg-white/5 transition';
+        const left = document.createElement('div');
+        left.className = 'min-w-0 flex-1';
+        const titleEl = document.createElement('p');
+        titleEl.className = 'text-sm font-medium text-white truncate';
+        titleEl.textContent = h.title || '未命名音檔';
+        const subEl = document.createElement('p');
+        subEl.className = 'text-[11px] text-zinc-400 truncate mt-0.5';
+        const parts = [];
+        if (h.artist) parts.push(h.artist);
+        if (h.format) parts.push(h.format);
+        parts.push(`本次 ${formatListenDuration(h.listenedMs)}`);
+        subEl.textContent = parts.join(' · ');
+        left.appendChild(titleEl);
+        left.appendChild(subEl);
+
+        const right = document.createElement('span');
+        right.className = 'shrink-0 text-[11px] text-zinc-500';
+        right.textContent = formatRelativePlayedAt(h.playedAt);
+
+        row.appendChild(left);
+        row.appendChild(right);
+        row.addEventListener('click', () => replayHistoryEntry(h.uri, h.title));
+        itemsBox.appendChild(row);
+      });
+    }
+  } else {
+    const srcList = (historySubTab === 'top_duration' ? topByDur : topByPlays).filter(filterItem);
+    if (srcList.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'py-12 text-center text-xs text-zinc-500';
+      empty.textContent = '尚無曲目排行資料，開始播放本機音樂後即會自動累計。';
+      itemsBox.appendChild(empty);
+    } else {
+      srcList.forEach((ts, idx) => {
+        const row = document.createElement('button');
+        row.type = 'button';
+        row.className = 'w-full text-left py-3 flex items-center justify-between gap-3 active:bg-white/5 transition';
+        const rank = document.createElement('span');
+        rank.className = idx < 3
+          ? 'w-6 text-center text-xs font-bold text-rose-400 shrink-0'
+          : 'w-6 text-center text-xs font-medium text-zinc-500 shrink-0';
+        rank.textContent = String(idx + 1);
+
+        const mid = document.createElement('div');
+        mid.className = 'min-w-0 flex-1';
+        const titleEl = document.createElement('p');
+        titleEl.className = 'text-sm font-medium text-white truncate';
+        titleEl.textContent = ts.title || '未命名音檔';
+        const subEl = document.createElement('p');
+        subEl.className = 'text-[11px] text-zinc-400 truncate mt-0.5';
+        const parts = [];
+        if (ts.artist) parts.push(ts.artist);
+        if (ts.format) parts.push(ts.format);
+        subEl.textContent = parts.join(' · ') || '本機音樂';
+        mid.appendChild(titleEl);
+        mid.appendChild(subEl);
+
+        const right = document.createElement('div');
+        right.className = 'shrink-0 text-right';
+        const primary = document.createElement('p');
+        primary.className = 'text-xs font-semibold text-zinc-200';
+        primary.textContent = historySubTab === 'top_duration'
+          ? formatListenDuration(ts.totalListenMs)
+          : `${ts.playCount || 0} 次`;
+        const secondary = document.createElement('p');
+        secondary.className = 'text-[10px] text-zinc-500';
+        secondary.textContent = historySubTab === 'top_duration'
+          ? `${ts.playCount || 0} 次播放`
+          : formatListenDuration(ts.totalListenMs);
+        right.appendChild(primary);
+        right.appendChild(secondary);
+
+        row.appendChild(rank);
+        row.appendChild(mid);
+        row.appendChild(right);
+        row.addEventListener('click', () => replayHistoryEntry(ts.uri, ts.title));
+        itemsBox.appendChild(row);
+      });
+    }
+  }
+
+  wrap.appendChild(itemsBox);
+  listEl.appendChild(wrap);
 }
 
 function openTrackActionSheet(track, contextTracks, pos) {
@@ -618,8 +869,13 @@ window.onLocalPlaylistLoaded = function () {
 
 window.refreshLocalPlayerUI = function () {
   if (!Bridge.has('getPlayerState')) return;
+  const prevUri = lastPlayerStateObj ? lastPlayerStateObj.uri : '';
+  const prevPlaying = lastPlayerStateObj ? !!lastPlayerStateObj.playing : false;
   const st = Bridge.player.getState();
   lastPlayerStateObj = st;
+  if (plibTab === 'history' && (prevUri !== (st.uri || '') || prevPlaying !== !!st.playing)) {
+    renderLocalPlaylist();
+  }
 
   // Mini-player capsule
   const miniText = document.getElementById('mini-track-text');

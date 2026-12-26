@@ -409,6 +409,7 @@ public class MusicPlayerService extends Service {
             item = playlist.get(index);
         }
 
+        ListeningStatsStore.onPlaybackStopped(this);
         final long token = playToken.incrementAndGet();
         lastError = "";
         releaseMediaPlayerAndEq();
@@ -464,6 +465,14 @@ public class MusicPlayerService extends Service {
                     syncGlobalEqPause(true);
                     player.start();
                     isPlaying = true;
+                    ListeningStatsStore.onPlaybackStarted(
+                        MusicPlayerService.this,
+                        currentUri,
+                        currentTitle,
+                        currentArtist,
+                        currentFormat,
+                        durationMs
+                    );
                     updateMediaSessionState();
                     updateNotification();
                     MainActivity.notifyPlayerStateChanged();
@@ -473,6 +482,7 @@ public class MusicPlayerService extends Service {
                 @Override
                 public void onCompletion(MediaPlayer player) {
                     if (player != mediaPlayer) return;
+                    ListeningStatsStore.onPlaybackStopped(MusicPlayerService.this);
                     if ("one".equals(playMode)) {
                         playTrackAtIndex(currentIndex);
                     } else {
@@ -484,6 +494,7 @@ public class MusicPlayerService extends Service {
                 @Override
                 public boolean onError(MediaPlayer player, int what, int extra) {
                     if (player != mediaPlayer) return true;
+                    ListeningStatsStore.onPlaybackStopped(MusicPlayerService.this);
                     lastError = "無法播放此音檔（" + item.name + "）";
                     isPlaying = false;
                     isPrepared = false;
@@ -641,6 +652,7 @@ public class MusicPlayerService extends Service {
             if (t != null && !t.trim().isEmpty()) currentTitle = t.trim();
             if (a != null && !a.trim().isEmpty()) currentArtist = a.trim();
             if (alb != null && !alb.trim().isEmpty()) currentAlbum = alb.trim();
+            ListeningStatsStore.onTrackMetadataUpdated(uriStr, currentTitle, currentArtist, durationMs);
 
             byte[] pic = mmr.getEmbeddedPicture();
             if (pic != null && pic.length > 0 && pic.length <= 8 * 1024 * 1024 && token == playToken.get()) {
@@ -727,6 +739,9 @@ public class MusicPlayerService extends Service {
                 syncGlobalEqPause(true);
                 mediaPlayer.start();
                 isPlaying = true;
+                ListeningStatsStore.onPlaybackResumed(
+                    this, currentUri, currentTitle, currentArtist, currentFormat, durationMs
+                );
                 startMediaForeground();
                 updateMediaSessionState();
                 updateNotification();
@@ -761,6 +776,7 @@ public class MusicPlayerService extends Service {
                 mediaPlayer.pause();
             } catch (Exception ignored) {}
         }
+        ListeningStatsStore.onPlaybackPaused(this);
         isPlaying = false;
         syncGlobalEqPause(false);
         updateMediaSessionState();
@@ -860,6 +876,7 @@ public class MusicPlayerService extends Service {
     }
 
     private void stopPlayerCompletely() {
+        ListeningStatsStore.onPlaybackStopped(this);
         playToken.incrementAndGet();
         releaseMediaPlayerAndEq();
         abandonAudioFocus();
@@ -1036,6 +1053,7 @@ public class MusicPlayerService extends Service {
 
     @Override
     public void onDestroy() {
+        ListeningStatsStore.onPlaybackStopped(this);
         playToken.incrementAndGet();
         mainHandler.removeCallbacksAndMessages(null);
         releaseMediaPlayerAndEq();

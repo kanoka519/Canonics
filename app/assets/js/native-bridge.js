@@ -111,6 +111,21 @@
     getScanFilterEnabled() { return !!safeCall('getScanFilterEnabled', [], false); },
     setScanFilterEnabled(enabled) { return !!safeCall('setScanFilterEnabled', [!!enabled], false); },
     rescanSavedFolder() { return !!safeCall('playerRescanSavedFolder', [], false); },
+    getListeningStats() {
+      return safeJsonParse(safeCall('getListeningStatsJson', [], '{}'), {
+        totalListenMs: 0,
+        totalPlays: 0,
+        todayListenMs: 0,
+        last7DaysListenMs: 0,
+        trackCount: 0,
+        recent: [],
+        topByDuration: [],
+        topByPlays: [],
+      });
+    },
+    clearListeningStats() {
+      return !!safeCall('clearListeningStats', [], false);
+    },
   };
 
   // === Domain 3: Unified Persistence (Whitelisted KV Store -> Legacy Fallback -> localStorage) ===

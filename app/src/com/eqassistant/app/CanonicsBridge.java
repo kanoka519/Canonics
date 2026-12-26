@@ -591,6 +591,16 @@ final class CanonicsBridge {
     }
 
     @JavascriptInterface
+    public String getListeningStatsJson() {
+        return ListeningStatsStore.getStatsJson(host);
+    }
+
+    @JavascriptInterface
+    public boolean clearListeningStats() {
+        return ListeningStatsStore.clearAll(host);
+    }
+
+    @JavascriptInterface
     public boolean playerRescanSavedFolder() {
         try {
             final String savedTree = host.getSharedPreferences(MainActivity.PLAYER_PREFS, Context.MODE_PRIVATE)
